@@ -76,7 +76,8 @@ fn askpass(dir: &Path, password: &str) -> Result<PathBuf> {
     {
         // Windows OpenSSH 通过 cmd 脚本输出密码文件内容
         let script_path = dir.join("askpass.cmd");
-        std::fs::write(&script_path, "@echo off\r\ntype \"%~dp0pass\"\r\n")?;
+        let pass_path_str = pass_path.to_string_lossy().replace('\\', "/");
+        std::fs::write(&script_path, format!("@echo off\r\ntype \"{}\"\r\n", pass_path_str))?;
         Ok(script_path)
     }
     #[cfg(unix)]

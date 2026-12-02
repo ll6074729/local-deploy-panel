@@ -219,7 +219,8 @@ fn expand_glob(root: &Path, pat: &str, out: &mut Vec<(String, &'static str)>) {
     for p in cur {
         if let Some(manifest) = dir_has_manifest(&p) {
             if let Ok(rel) = p.strip_prefix(root) {
-                out.push((rel.to_string_lossy().to_string(), manifest));
+                // Windows 路径分隔符归一化为 /
+                out.push((rel.to_string_lossy().replace('\\', "/"), manifest));
             }
         }
     }
