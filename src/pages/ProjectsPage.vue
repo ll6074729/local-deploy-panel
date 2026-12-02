@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAppStore } from '../stores/app'
 import { api } from '../lib/api'
+import type { InferResult } from '../types'
 
 const store = useAppStore()
 const router = useRouter()
@@ -36,6 +37,31 @@ async function pickDir() {
     const p = await api.pickDirectory()
     if (p) form.value.rootPath = p
   } catch (e:any) { createErr.value = String(e?.message || e) }
+}
+
+// 输入根目录后即时识别；若是多项目/monorepo，提示选择子目录
+const rootInfer = ref<InferResult | null>(null)
+const inferringRoot = ref(false)
+let inferTimer: number | undefined
+watch(() => form.value.rootPath, (v) => {
+  rootInfer.value = null
+  window.clearTimeout(inferTimer)
+  const path = v.trim()
+  if (!path) return
+  inferTimer = window.setTimeout(async () => {
+    inferringRoot.value = true
+    try { rootInfer.value = await api.inferProject(path) }
+    catch { rootInfer.value = null }
+    finally { inferringRoot.value = false }
+  }, 400)
+})
+
+const rootCandidates = computed(() => rootInfer.value?.candidates || [])
+function rootCandFullPath(c: { path: string }) {
+  return `${form.value.rootPath.replace(/\/+$/, '')}/${c.path}`
+}
+function pickRootCandidate(c: { path: string }) {
+  form.value.rootPath = rootCandFullPath(c)
 }
 
 function openCreate() {
@@ -100,6 +126,26 @@ async function createProject() {
               </div>
               <span v-if="recentRoots.length" class="hint">下拉可选择之前用过的目录</span>
             </label>
+            <div v-if="inferringRoot" class="hint">识别中…</div>
+            <div v-else-if="rootInfer && rootInfer.layout !== 'single' && rootCandidates.length" class="subprojects">
+              <div class="label" style="font-size:var(--t-sm);font-weight:500">
+                {{ rootInfer.layout === 'monorepo' ? '这是一个 Monorepo，包含以下子包' : '该目录下有多个独立项目' }}
+                · 共 {{ rootCandidates.length }} 个
+              </div>
+              <div v-for="c in rootCandidates" :key="c.path" class="cand">
+                <span class="stack" :class="`stack--${c.stack}`">{{ c.stack }}</span>
+                <span class="cand__path mono">{{ c.path }}</span>
+                <span class="faint" style="font-size:var(--t-2xs)">{{ c.manifest }}</span>
+                <span class="grow"></span>
+                <button class="btn btn--secondary btn--sm" @click="pickRootCandidate(c)">选这个</button>
+              </div>
+              <span class="hint">点「选这个」会把根目录切换到该子目录并重新识别；monorepo 也可不选，直接用根目录构建命令（如 turbo run build）。</span>
+            </div>
+            <div v-else-if="rootInfer" class="row row--gap" style="flex-wrap:wrap">
+              <span class="faint">识别为</span>
+              <span class="stack" :class="`stack--${rootInfer.stack}`">{{ rootInfer.stack }}</span>
+              <span class="faint" v-for="e in rootInfer.evidence" :key="e">· {{ e }}</span>
+            </div>
           </div>
           <div class="dialog__foot">
             <button class="btn btn--ghost" @click="creating=false">取消</button>
@@ -147,4 +193,7 @@ async function createProject() {
 .proj__info { flex:1; min-width:0; } .proj__name { font-size:var(--t-md); font-weight:500; display:flex; align-items:center; gap:var(--s-3); } .proj__path { font-family:var(--font-mono); font-size:var(--t-xs); color:var(--text-tertiary); margin-top:3px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .proj__meta { display:flex; gap:var(--s-5); } .proj__stat { text-align:right; } .proj__stat b{display:block;font-family:var(--font-mono);font-size:var(--t-base);font-weight:500} .proj__stat span{font-size:var(--t-2xs);color:var(--text-tertiary)}
 .field { display:flex; flex-direction:column; gap:var(--s-2); }
+.subprojects { display:flex; flex-direction:column; gap:var(--s-2); padding:var(--s-3) var(--s-4); background:var(--bg-inset); border:1px dashed var(--border-default); border-radius:var(--r-sm); }
+.cand { display:flex; align-items:center; gap:var(--s-3); font-size:var(--t-sm); }
+.cand__path { font-size:var(--t-xs); }
 </style>
