@@ -253,10 +253,16 @@ fn candidate_with_infer(root: &str, prefix: &str, inf: &Value) -> Option<Value> 
         .and_then(|s| serde_json::from_str::<Value>(&s).ok());
     let pkg = pkg.unwrap_or(Value::Object(Default::default()));
     let scripts = pkg.get("scripts").and_then(|s| s.as_object()).cloned().unwrap_or_default();
-    let build_script = scripts.keys().find(|k| k.as_str() == "build").cloned();
+    // 优先精确的 build；没有则挑第一个 build* 脚本（build:h5 / build:ele 等），
+    // 保证每个子项目都能生成初始配置
+    let build_script = scripts
+        .keys()
+        .find(|k| k.as_str() == "build")
+        .or_else(|| scripts.keys().find(|k| k.as_str().starts_with("build")))
+        .cloned();
     let pm = inf.get("packageManager").and_then(|v| v.get("value")).and_then(|v| v.as_str()).unwrap_or("npm").to_string();
     let install = inf.get("installCmd").and_then(|v| v.get("value")).and_then(|v| v.as_str()).unwrap_or("").to_string();
-    let build = if scripts.contains_key("build") { format!("{pm} run {}", build_script.unwrap_or_else(|| "build".into())) } else { String::new() };
+    let build = build_script.map(|k| format!("{pm} run {k}")).unwrap_or_default();
     let artifact = inf.get("artifactPath").and_then(|v| v.get("value")).and_then(|v| v.as_str()).unwrap_or("").to_string();
     Some(json!({
         "path": prefix.trim_matches('/'),
@@ -310,6 +316,11 @@ mod tests {
         let root = subs.iter().find(|s| s["path"] == "backend-admin").unwrap();
         assert_eq!(root["buildCmd"], "pnpm run build");
         assert_eq!(root["isWorkspace"], true);
+        // 每个子项目都生成自己的配置：love-xcx 无 build 脚本时挑第一个 build*
+        let xcx = subs.iter().find(|s| s["path"] == "love-xcx").unwrap();
+        assert_eq!(xcx["buildCmd"], "npm run build:h5");
+        let api = subs.iter().find(|s| s["path"] == "backend-admin-api").unwrap();
+        assert_eq!(api["buildCmd"], "npm run build");
     }
 }
 

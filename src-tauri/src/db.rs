@@ -95,6 +95,7 @@ pub fn init_db(conn: &Connection) -> Result<()> {
     ensure_column(conn, "project", "backup_location", "TEXT NOT NULL DEFAULT 'local'")?;
     ensure_column(conn, "release", "location", "TEXT NOT NULL DEFAULT 'local'")?;
     ensure_column(conn, "target", "sub_project_id", "TEXT")?;
+    // sub_project 表本身可能是老库缺失的，先确保存在，再补 ignored 列
     conn.execute_batch(
         r#"
         CREATE TABLE IF NOT EXISTS sub_project (
@@ -106,10 +107,12 @@ pub fn init_db(conn: &Connection) -> Result<()> {
           build_config TEXT NOT NULL DEFAULT '{}',
           infer_result TEXT,
           created_at INTEGER NOT NULL,
+          ignored INTEGER NOT NULL DEFAULT 0,
           UNIQUE(project_id, path)
         );
         "#,
     )?;
+    ensure_column(conn, "sub_project", "ignored", "INTEGER NOT NULL DEFAULT 0")?;
     Ok(())
 }
 
@@ -174,6 +177,7 @@ mod tests {
         ).unwrap();
         init_db(&conn).unwrap();
         assert!(has_column(&conn, "target", "build_config").unwrap());
+        assert!(has_column(&conn, "sub_project", "ignored").unwrap());
         conn.execute(r#"INSERT INTO target(id,project_id,server_id,name,remote_dir,created_at,build_config) VALUES('t1','p1','s1','n','/app',1,'{"buildCmd":"npm run build"}')"#, []).unwrap();
         let bc: String = conn.query_row("SELECT build_config FROM target WHERE id='t1'", [], |r| r.get(0)).unwrap();
         assert!(bc.contains("buildCmd"));
