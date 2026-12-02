@@ -9,6 +9,10 @@ import { useAppStore } from '../stores/app'
 import { useConfirmStore } from '../stores/confirm'
 import { useToastStore } from '../stores/toast'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import BulkDeployDialog from '@/components/BulkDeployDialog.vue'
+import DeployMonitorDialog from '@/components/DeployMonitorDialog.vue'
+import { mergeBuildConfig } from '@/lib/buildConfig'
+import type { SubProject, Target, DeployRun } from '../types'
 import { api } from '../lib/api'
 import type { InferResult } from '../types'
 
@@ -39,6 +43,76 @@ function targetCount(projectId: string) { return store.targets.filter(t => t.pro
 function lastRun(projectId: string) { return store.runs.find(r => r.projectId === projectId) }
 
 const deletingId = ref('')
+
+// ---- 一键部署（跨项目）----
+const bulkOpen = ref(false)
+const bulkBusy = ref(false)
+const bulkRows = ref<{ id: string; subName: string; name: string; envTag: string; serverLine: string }[]>([])
+const monitorOpen = ref(false)
+const monitorIds = ref<string[]>([])
+const subsCache = ref<Record<string, SubProject[]>>({})
+
+async function openBulkDeploy() {
+  bulkBusy.value = true
+  try {
+    // 收集所有项目的子项目缓存，用于三级合并判断"已配置好"
+    const subsMap: Record<string, SubProject[]> = {}
+    for (const p of store.projects) {
+      try { subsMap[p.id] = await api.listSubProjects(p.id) } catch { subsMap[p.id] = [] }
+    }
+    subsCache.value = subsMap
+    bulkRows.value = store.targets
+      .filter(t => t.serverId && t.remoteDir)
+      .map(t => {
+        const project = store.projectById[t.projectId]
+        const sub = (subsMap[t.projectId] || []).find(s => s.id === t.subProjectId) || null
+        const merged = mergeBuildConfig(project, sub, t)
+        return {
+          id: t.id,
+          subName: project?.name || '—',
+          name: t.name,
+          envTag: t.envTag,
+          serverLine: `${store.serverById[t.serverId]?.name || '?'} · ${t.remoteDir}`,
+          configured: !!(merged.buildCmd || merged.artifactPath),
+          _t: t, _project: project, _sub: sub,
+        } as any
+      })
+      .filter(r => r.configured)
+      .map(({ id, subName, name, envTag, serverLine }) => ({ id, subName, name, envTag, serverLine }))
+    bulkOpen.value = true
+  } finally { bulkBusy.value = false }
+}
+
+async function runBulkDeploy(ids: string[]) {
+  if (!ids.length) return
+  const prodNames = ids
+    .map(id => store.targetById[id])
+    .filter((t): t is Target => !!t && t.envTag === 'prod')
+    .map(t => `${store.projectById[t.projectId]?.name || ''} / ${t.name}`)
+  let msg = `将依次发起 ${ids.length} 个部署任务（并行执行、各自弹结果提示）。`
+  if (prodNames.length) msg += `\n\n其中【生产环境】：${prodNames.join('、')}，请确认。`
+  if (!await ask.ask({ title: '开始一键部署？', message: msg, danger: prodNames.length > 0, confirmText: '开始部署' })) return
+  bulkBusy.value = true
+  try {
+    const runs: DeployRun[] = []
+    for (const tid of ids) {
+      const t = store.targetById[tid]
+      if (!t) continue
+      const run = await api.startDeploy(t.projectId, tid)
+      runs.push(run)
+    }
+    await store.refreshRuns()
+    bulkOpen.value = false
+    monitorIds.value = runs.map(r => r.id)
+    monitorOpen.value = true
+  } catch (e:any) { toast.push('error', '发起失败', String(e?.message || e)) }
+  finally { bulkBusy.value = false }
+}
+
+function openRun(runId: string) {
+  monitorOpen.value = false
+  router.push(`/runs/${runId}`)
+}
 async function deleteProject(p: { id: string; name: string }) {
   const n = targetCount(p.id)
   if (!await ask.ask({ title: `删除项目「${p.name}」？`, message: `将同时删除：${n} 个目标及其全部部署记录、本地版本包、运行日志。\n服务器与凭据不受影响。\n此操作不可恢复！`, danger: true, confirmText: '删除', doubleConfirm: true, subject: '项目' })) return
@@ -116,6 +190,7 @@ async function createProject() {
       <div class="toolbar__title">项目 <Badge>{{ store.projects.length }}</Badge></div>
       <div class="row row--gap">
         <div class="search"><span style="color:var(--text-disabled)">⌕</span><input v-model="q" placeholder="搜索项目名或路径" /></div>
+        <Button variant="secondary" size='sm' :disabled="bulkBusy || !store.targets.length" @click="openBulkDeploy">⚡ 一键部署</Button>
         <Button size='sm' @click="openCreate">+ 新建项目</Button>
       </div>
     </div>
@@ -175,6 +250,20 @@ async function createProject() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <BulkDeployDialog
+        :open="bulkOpen"
+        :rows="bulkRows"
+        :busy="bulkBusy"
+        @update:open="bulkOpen = $event"
+        @start="runBulkDeploy"
+      />
+      <DeployMonitorDialog
+        :open="monitorOpen"
+        :run-ids="monitorIds"
+        @update:open="monitorOpen = $event"
+        @open-run="openRun"
+      />
 
       <div v-if="filtered.length === 0" class="empty">
         <div class="empty__icon">◼</div>
