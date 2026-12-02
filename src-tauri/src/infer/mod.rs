@@ -1,7 +1,7 @@
 use anyhow::Result;
 use regex::Regex;
 use serde_json::{json, Value};
-use std::{fs, path::Path};
+use std::{fs, path::{Path, PathBuf}};
 use crate::models::{effective_build, BuildOption, Project, Target};
 
 pub fn infer_project(root: &str) -> Result<Value> {
@@ -31,16 +31,198 @@ pub fn infer_project(root: &str) -> Result<Value> {
         warnings.push("检测到前后端同仓特征（pom.xml + package.json），请确认部署目标。".into());
     }
 
+    // 多项目 / monorepo 结构识别
+    let (layout, candidates) = detect_layout(root);
+    let mut warnings2 = warnings;
+    if layout == "monorepo" {
+        warnings2.push(format!("检测到 monorepo 工作区，共 {} 个子包。请选择要部署的子包目录（或直接使用根目录的构建命令，如 turbo run build）。", candidates.len()));
+    } else if layout == "multi" {
+        warnings2.push(format!("检测到该目录下有 {} 个独立项目。请选择其中一个子目录作为项目根目录。", candidates.len()));
+    }
+
     Ok(json!({
         "stack": stack,
         "confidence": confidence,
         "evidence": evidence,
+        "layout": layout,
+        "candidates": candidates,
         "packageManager": {"value": pm, "source": pm_source(&files), "confidence": confidence, "customized": false},
         "installCmd": {"value": install, "source": "推断规则", "confidence": confidence, "customized": false},
         "buildCmd": {"value": build, "source": "推断规则", "confidence": confidence, "customized": false},
         "artifactPath": {"value": artifact, "source": "推断规则", "confidence": confidence, "customized": false},
-        "warnings": warnings,
+        "warnings": warnings2,
     }))
+}
+
+/// 一个候选子项目的信息
+fn candidate_json(root: &Path, rel: &str, manifest: &str) -> Value {
+    let dir = root.join(rel);
+    let files = scan(&dir);
+    let pkg = read_json(dir.join("package.json"));
+    let deps: Vec<String> = pkg.as_ref().map(|v| {
+        let mut s = vec![];
+        for k in ["dependencies", "devDependencies"] {
+            if let Some(o) = v.get(k).and_then(|x| x.as_object()) { s.extend(o.keys().cloned()); }
+        }
+        s
+    }).unwrap_or_default();
+    let (stack, confidence, _) = detect_stack(&files, &deps, pkg.as_ref());
+    let name = dir.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| rel.to_string());
+    let artifact = package_artifact(&dir, &files, pkg.as_ref());
+    json!({
+        "path": rel,
+        "name": name,
+        "stack": stack,
+        "confidence": confidence,
+        "manifest": manifest,
+        "artifactPath": artifact,
+    })
+}
+
+fn dir_has_manifest(dir: &Path) -> Option<&'static str> {
+    for m in ["package.json", "pom.xml", "build.gradle", "build.gradle.kts", "composer.json"] {
+        if dir.join(m).is_file() { return Some(m); }
+    }
+    None
+}
+
+fn is_ignored_dir(name: &str) -> bool {
+    ["node_modules", ".git", "dist", "build", "target", ".idea", ".vscode", ".ldp_backup", "vendor", "__pycache__"].contains(&name)
+}
+
+/// 识别目录布局：
+/// - single: 根目录就是项目
+/// - monorepo: 存在工作区配置（pnpm-workspace / workspaces / lerna / turbo / nx / maven modules / gradle settings）
+/// - multi: 无工作区配置，但一级子目录里发现多个独立项目
+fn detect_layout(root: &Path) -> (&'static str, Vec<Value>) {
+    let mut rels: Vec<(String, &'static str)> = Vec::new();
+    let mut workspace = false;
+
+    // pnpm-workspace.yaml: 解析 'packages/*' 风格的通配
+    if let Ok(text) = fs::read_to_string(root.join("pnpm-workspace.yaml")) {
+        workspace = true;
+        for line in text.lines() {
+            let line = line.trim();
+            if !line.starts_with("- ") { continue; }
+            let pat = line.trim_start_matches("- ").trim().trim_matches(|c| c == '\'' || c == '"');
+            if !pat.contains('*') { continue; }
+            expand_glob(root, pat, &mut rels);
+        }
+    }
+
+    // 根 package.json 的 workspaces 字段
+    if let Some(pkg) = read_json(root.join("package.json")) {
+        let ws = pkg.get("workspaces").cloned().unwrap_or(Value::Null);
+        let globs: Vec<String> = match ws {
+            Value::Array(a) => a.iter().filter_map(|v| v.as_str().map(|s| s.to_string())).collect(),
+            Value::Object(o) => o.get("packages").and_then(|p| p.as_array()).map(|a| a.iter().filter_map(|v| v.as_str().map(|s| s.to_string())).collect()).unwrap_or_default(),
+            _ => vec![],
+        };
+        if !globs.is_empty() {
+            workspace = true;
+            for pat in globs { expand_glob(root, &pat, &mut rels); }
+        }
+    }
+
+    // lerna.json / turbo.json / nx.json / rush.json 存在也算 monorepo
+    for marker in ["lerna.json", "turbo.json", "nx.json", "rush.json"] {
+        if root.join(marker).is_file() { workspace = true; }
+    }
+    if root.join("lerna.json").is_file() {
+        if let Some(l) = read_json(root.join("lerna.json")) {
+            if let Some(a) = l.get("packages").and_then(|p| p.as_array()) {
+                for v in a.iter().filter_map(|x| x.as_str()) { expand_glob(root, v, &mut rels); }
+            }
+        }
+    }
+
+    // Maven 多模块
+    if let Ok(pom) = fs::read_to_string(root.join("pom.xml")) {
+        if let Ok(re) = Regex::new(r"<module>\s*([^<\s]+)\s*</module>") {
+            let mods: Vec<String> = re.captures_iter(&pom).map(|c| c[1].to_string()).collect();
+            if !mods.is_empty() {
+                workspace = true;
+                for m in mods {
+                    if root.join(&m).join("pom.xml").is_file() { rels.push((m, "pom.xml")); }
+                }
+            }
+        }
+    }
+
+    // Gradle settings.gradle include
+    for f in ["settings.gradle", "settings.gradle.kts"] {
+        if let Ok(text) = fs::read_to_string(root.join(f)) {
+            if let Ok(re) = Regex::new(r#"include(?:\(\s*)?['\"]([^'\"]+)['\"]"#) {
+                let mods: Vec<String> = re.captures_iter(&text).map(|c| c[1].replace(':', "/")).collect();
+                if !mods.is_empty() {
+                    workspace = true;
+                    for m in mods {
+                        if dir_has_manifest(&root.join(&m)).is_some() { rels.push((m, "build.gradle")); }
+                    }
+                }
+            }
+        }
+    }
+
+    // 去重
+    let mut seen = std::collections::HashSet::new();
+    rels.retain(|(p, _)| seen.insert(p.clone()) && !p.is_empty());
+
+    if !workspace && rels.len() < 2 {
+        // 无工作区配置：扫描一级子目录找独立项目
+        rels.clear();
+        if let Ok(rd) = fs::read_dir(root) {
+            for e in rd.flatten() {
+                if !e.file_type().map(|t| t.is_dir()).unwrap_or(false) { continue; }
+                let name = e.file_name().to_string_lossy().to_string();
+                if is_ignored_dir(&name) || name.starts_with('.') { continue; }
+                if let Some(manifest) = dir_has_manifest(&e.path()) {
+                    rels.push((name.clone(), manifest));
+                }
+            }
+        }
+    }
+
+    if rels.is_empty() { return ("single", vec![]); }
+    let candidates: Vec<Value> = rels.iter().map(|(rel, m)| candidate_json(root, rel, m)).collect();
+    if workspace { ("monorepo", candidates) } else if candidates.len() > 1 { ("multi", candidates) } else { ("single", candidates) }
+}
+
+/// 展开 'packages/*' 风格通配：* 匹配一级目录段，** 匹配到二级
+fn expand_glob(root: &Path, pat: &str, out: &mut Vec<(String, &'static str)>) {
+    let pat = pat.trim().trim_matches('/');
+    if pat.is_empty() { return; }
+    if !pat.contains('*') {
+        if dir_has_manifest(&root.join(pat)).is_some() { out.push((pat.to_string(), "package.json")); }
+        return;
+    }
+    let segments: Vec<&str> = pat.split('/').collect();
+    let mut cur: Vec<PathBuf> = vec![root.to_path_buf()];
+    let mut walked = 0usize;
+    for seg in segments.iter().copied() {
+        let mut next: Vec<PathBuf> = vec![];
+        for base in &cur {
+            if let Ok(rd) = fs::read_dir(base) {
+                for e in rd.flatten() {
+                    if !e.file_type().map(|t| t.is_dir()).unwrap_or(false) { continue; }
+                    let name = e.file_name().to_string_lossy().to_string();
+                    if is_ignored_dir(&name) || name.starts_with('.') { continue; }
+                    if seg == "**" || seg == "*" { next.push(e.path()); }
+                    else if name == seg { next.push(e.path()); }
+                }
+            }
+        }
+        cur = next;
+        walked += 1;
+        if seg == "**" && walked < segments.len() { break; } // 简化：** 只展开到下一级
+    }
+    for p in cur {
+        if let Some(manifest) = dir_has_manifest(&p) {
+            if let Ok(rel) = p.strip_prefix(root) {
+                out.push((rel.to_string_lossy().to_string(), manifest));
+            }
+        }
+    }
 }
 
 fn scan(root: &Path) -> Vec<String> {
@@ -413,5 +595,72 @@ mod tests {
         fs::write(dir.join("vite.config.ts"), "export default {}").unwrap();
         let r = infer_project(dir.to_str().unwrap()).unwrap();
         assert_eq!(r["stack"], "vue");
+    }
+}
+
+#[cfg(test)]
+mod layout_tests {
+    use super::*;
+
+    #[test]
+    fn monorepo_pnpm_workspace() {
+        let dir = std::env::temp_dir().join("ldp-test-mono");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("apps/web")).unwrap();
+        fs::create_dir_all(dir.join("apps/api")).unwrap();
+        fs::create_dir_all(dir.join("docs")).unwrap();
+        fs::write(dir.join("pnpm-workspace.yaml"), "packages:\n  - 'apps/*'\n").unwrap();
+        fs::write(dir.join("apps/web/package.json"), r#"{"dependencies":{"vue":"^3"},"scripts":{"build":"vite build"}}"#).unwrap();
+        fs::write(dir.join("apps/web/vite.config.ts"), "export default {}").unwrap();
+        fs::write(dir.join("apps/api/package.json"), r#"{"scripts":{"build":"tsc"}}"#).unwrap();
+        fs::write(dir.join("docs/readme.md"), "doc only").unwrap();
+        let r = infer_project(dir.to_str().unwrap()).unwrap();
+        assert_eq!(r["layout"], "monorepo");
+        let cands = r["candidates"].as_array().unwrap();
+        assert_eq!(cands.len(), 2);
+        let web = cands.iter().find(|c| c["path"] == "apps/web").unwrap();
+        assert_eq!(web["stack"], "vue");
+        assert_eq!(web["artifactPath"], "dist");
+    }
+
+    #[test]
+    fn multi_projects_no_workspace() {
+        let dir = std::env::temp_dir().join("ldp-test-multi");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("site-a")).unwrap();
+        fs::create_dir_all(dir.join("site-b")).unwrap();
+        fs::write(dir.join("site-a/package.json"), r#"{"scripts":{"build":"vite build"}}"#).unwrap();
+        fs::write(dir.join("site-b/package.json"), r#"{"scripts":{"build":"vite build"}}"#).unwrap();
+        let r = infer_project(dir.to_str().unwrap()).unwrap();
+        assert_eq!(r["layout"], "multi");
+        assert_eq!(r["candidates"].as_array().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn maven_multi_module() {
+        let dir = std::env::temp_dir().join("ldp-test-maven-modules");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("server")).unwrap();
+        fs::create_dir_all(dir.join("client")).unwrap();
+        fs::write(dir.join("pom.xml"), "<project><modules><module>server</module><module>client</module></modules></project>").unwrap();
+        fs::write(dir.join("server/pom.xml"), "<project/>").unwrap();
+        // client 无 pom，应被跳过
+        let r = infer_project(dir.to_str().unwrap()).unwrap();
+        assert_eq!(r["layout"], "monorepo");
+        let cands = r["candidates"].as_array().unwrap();
+        assert_eq!(cands.len(), 1);
+        assert_eq!(cands[0]["path"], "server");
+        assert_eq!(cands[0]["stack"], "java");
+    }
+
+    #[test]
+    fn single_layout_unchanged() {
+        let dir = std::env::temp_dir().join("ldp-test-single");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("dist")).unwrap();
+        fs::write(dir.join("package.json"), r#"{"scripts":{"build":"vite build"}}"#).unwrap();
+        let r = infer_project(dir.to_str().unwrap()).unwrap();
+        assert_eq!(r["layout"], "single");
+        assert!(r["candidates"].as_array().unwrap().is_empty());
     }
 }

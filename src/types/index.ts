@@ -26,8 +26,15 @@ export type StepStatus = 'pending'|'running'|'success'|'failed'|'skipped'|'abort
 export interface InferField<T=string> { value: T; source: string; confidence: Confidence; customized: boolean; }
 export interface InferResult {
   stack: StackType; confidence: Confidence; evidence: string[];
+  layout?: 'single' | 'monorepo' | 'multi';
+  candidates?: SubProjectCandidate[];
   packageManager?: InferField; installCmd?: InferField; buildCmd?: InferField; artifactPath?: InferField;
   warnings: string[];
+}
+
+export interface SubProjectCandidate {
+  path: string; name: string; stack: StackType; confidence: Confidence;
+  manifest: string; artifactPath?: string;
 }
 
 export type BackupLocation = 'local' | 'remote';

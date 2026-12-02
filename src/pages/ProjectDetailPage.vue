@@ -80,6 +80,33 @@ function pickProjectBuild(cmd: string) {
   }
 }
 
+// ---- monorepo / 多项目子包选择 ----
+const layout = computed(() => infer.value?.layout || 'single')
+const candidates = computed(() => infer.value?.candidates || [])
+function candidateFullPath(c: { path: string }) {
+  return `${(project.value?.rootPath || '').replace(/\/+$/, '')}/${c.path}`
+}
+async function chooseSubProject(c: { path: string }) {
+  if (!project.value) return
+  const newRoot = candidateFullPath(c)
+  saveErr.value = ''
+  try {
+    const inf = await api.inferProject(newRoot)
+    project.value.rootPath = newRoot
+    project.value.stackType = inf.stack
+    project.value.buildConfig.installCmd = inf.installCmd?.value || project.value.buildConfig.installCmd
+    project.value.buildConfig.buildCmd = inf.buildCmd?.value || project.value.buildConfig.buildCmd
+    project.value.buildConfig.artifactPath = inf.artifactPath?.value || project.value.buildConfig.artifactPath
+    project.value.buildConfig.packageManager = inf.packageManager?.value
+    project.value.inferResult = inf
+    infer.value = inf
+    project.value = await api.saveProject(project.value)
+    await store.refreshProjects()
+    await load()
+    toast.push('success', '已切换部署根目录', newRoot)
+  } catch (e:any) { saveErr.value = String(e?.message || e) }
+}
+
 function pickTargetBuild(cmd: string) {
   editBuild.value.buildCmd = cmd
 }
@@ -370,6 +397,21 @@ function removePostCmd(i: number) {
               <span v-for="e in infer.evidence" :key="e" class="src-tag">{{ e }}</span>
               <span v-if="!infer.evidence.length" class="faint">未命中特征文件，请手动配置。</span>
             </div>
+            <div v-if="layout !== 'single' && candidates.length" class="subprojects">
+              <div class="infer-field__label">
+                {{ layout === 'monorepo' ? 'Monorepo 子包' : '该目录下的独立项目' }}
+                · 共 {{ candidates.length }} 个（当前部署根目录：<span class="mono">{{ project.rootPath }}</span>）
+              </div>
+              <div v-for="c in candidates" :key="c.path" class="cand">
+                <span class="stack" :class="`stack--${c.stack}`">{{ c.stack }}</span>
+                <span class="cand__path mono">{{ c.path }}</span>
+                <span class="faint" style="font-size:var(--t-2xs)">{{ c.manifest }} · 产物 {{ c.artifactPath || '—' }}</span>
+                <span class="grow"></span>
+                <span v-if="project.rootPath === candidateFullPath(c)" class="badge badge--success">当前</span>
+                <button v-else class="btn btn--secondary btn--sm" @click="chooseSubProject(c)">选为部署根目录</button>
+              </div>
+              <span class="hint">monorepo 场景也可以不选子包，直接用根目录的构建命令（如 turbo run build），构建命令下拉里会自动列出。</span>
+            </div>
             <div class="field-row">
               <label class="infer-field"><div class="infer-field__label">技术栈</div>
                 <select v-model="project.stackType" class="select"><option value="vue">vue</option><option value="node">node</option><option value="php">php</option><option value="java">java</option><option value="unknown">unknown</option></select>
@@ -612,6 +654,9 @@ function removePostCmd(i: number) {
 .target__name { font-size:var(--t-base); font-weight:500; display:flex; align-items:center; gap:var(--s-2); }
 .target__addr { font-family:var(--font-mono); font-size:var(--t-2xs); color:var(--text-tertiary); margin-top:2px; }
 .build-override { display:flex; flex-direction:column; padding:var(--s-3) var(--s-4); background:var(--bg-inset); border:1px solid var(--border-subtle); border-radius:var(--r-sm); }
+.subprojects { display:flex; flex-direction:column; gap:var(--s-2); padding:var(--s-3) var(--s-4); background:var(--bg-inset); border:1px dashed var(--border-default); border-radius:var(--r-sm); }
+.cand { display:flex; align-items:center; gap:var(--s-3); font-size:var(--t-sm); }
+.cand__path { font-size:var(--t-xs); }
 .saved-ok { color:var(--success); font-size:var(--t-sm); font-weight:500; }
 .rec-path { font-size:var(--t-2xs); color:var(--text-tertiary); max-width:280px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .ver-live { font-size:var(--t-2xs); color:var(--success); }
