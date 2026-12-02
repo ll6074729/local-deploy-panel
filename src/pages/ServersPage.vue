@@ -131,8 +131,6 @@ async function test(s: Server) {
 </template>
 
 <style scoped>
-.toolbar { position:sticky; top:0; z-index:10; display:flex; align-items:center; justify-content:space-between; gap:var(--s-4); height:52px; padding:0 var(--s-7); border-bottom:1px solid var(--border-subtle); background:color-mix(in srgb, var(--bg-base) 88%, transparent); backdrop-filter:blur(10px); }
-.toolbar__title { font-size:var(--t-md); font-weight:600; display:flex; align-items:center; gap:var(--s-3); }
 .body { padding: var(--s-6) var(--s-7) var(--s-8); }
 .srv-list { display:flex; flex-direction:column; gap:var(--s-3); }
 .srv { display:flex; align-items:center; gap:var(--s-4); padding:var(--s-4) var(--s-5); background:var(--bg-surface); border:1px solid var(--border-default); border-radius:var(--r-md); }

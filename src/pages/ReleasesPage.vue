@@ -155,8 +155,6 @@ async function deleteSelected() {
 </template>
 
 <style scoped>
-.toolbar { position:sticky; top:0; z-index:10; display:flex; align-items:center; justify-content:space-between; gap:var(--s-4); height:52px; padding:0 var(--s-7); border-bottom:1px solid var(--border-subtle); background:color-mix(in srgb, var(--bg-base) 88%, transparent); backdrop-filter:blur(10px); }
-.toolbar__title { font-size:var(--t-md); font-weight:600; display:flex; align-items:center; gap:var(--s-3); }
 .body { padding: var(--s-6) var(--s-7) var(--s-8); }
 .stat-grid { display:grid; grid-template-columns:repeat(3,1fr); gap:var(--s-4); }
 .ver-path { font-size:var(--t-2xs); color:var(--text-tertiary); margin-top:3px; max-width:260px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }

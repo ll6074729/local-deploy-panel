@@ -205,8 +205,6 @@ async function createProject() {
 </template>
 
 <style scoped>
-.toolbar { position:sticky; top:0; z-index:10; display:flex; align-items:center; justify-content:space-between; gap:var(--s-4); height:52px; padding:0 var(--s-7); border-bottom:1px solid var(--border-subtle); background:color-mix(in srgb, var(--bg-base) 88%, transparent); backdrop-filter:blur(10px); }
-.toolbar__title { font-size:var(--t-md); font-weight:600; display:flex; align-items:center; gap:var(--s-3); }
 .body { padding: var(--s-6) var(--s-7) var(--s-8); }
 .search { display:flex; align-items:center; gap:var(--s-2); height:30px; padding:0 var(--s-3); background:var(--bg-inset); border:1px solid var(--border-default); border-radius:var(--r-sm); width:240px; }
 .search input { border:none; background:transparent; outline:none; color:var(--text-primary); font-size:var(--t-sm); width:100%; }

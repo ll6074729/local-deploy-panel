@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { envTagMeta, joinRel } from '@/lib/format'
+import { envTagMeta } from '@/lib/format'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Input } from '@/components/ui/input'
 import BuildConfigFields from '@/components/BuildConfigFields.vue'
 import RecordsDialog from '@/components/RecordsDialog.vue'
+import { useSubProjects } from '../composables/useSubProjects'
 import SubProjectWizard from '@/components/SubProjectWizard.vue'
 import BulkDeployDialog from '@/components/BulkDeployDialog.vue'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -30,14 +31,9 @@ const editingTarget = ref<Partial<Target> | null>(null)
 const editBuild = ref<TargetBuildConfig>({ installMode: 'inherit', installCmd: '', buildCmd: '', artifactPath: '' })
 const preview = ref<string[] | null>(null)
 
-// ---- 子项目 ----
-const subProjects = ref<SubProject[]>([])
-const selectedSubId = ref('')
-const selectedSub = computed(() => subProjects.value.find(s => s.id === selectedSubId.value) || null)
-const hasSubs = computed(() => subProjects.value.length > 0)
-const subFullPath = computed(() => {
-  return selectedSub.value ? joinRel(project.value?.rootPath || '', selectedSub.value.path) : (project.value?.rootPath || '')
-})
+// ---- 子项目（逻辑下沉到 useSubProjects）----
+const subs = useSubProjects(() => id.value, () => project.value?.rootPath || '')
+const { subProjects, selectedSubId, selectedSub, hasSubs, subFullPath, loadSubs, syncFromInfer, syncSubProjects, syncing, expandSub, addSubByPath, removeSub, saveSub } = subs
 // 当前编辑的构建配置：有子项目时绑定子项目，否则绑定项目根
 const bf = computed(() => (hasSubs.value ? selectedSub.value?.buildConfig : project.value?.buildConfig) as TargetBuildConfig | undefined)
 
@@ -80,14 +76,8 @@ async function load() {
     await store.refreshServers()
     targets.value = await api.listTargets(id.value)
     if (project.value?.inferResult) infer.value = project.value.inferResult
-    subProjects.value = await api.listSubProjects(id.value)
-    // 多项目/monorepo 目录：自动同步子项目列表
-    if (project.value && (infer.value?.layout || 'single') !== 'single' && !subProjects.value.length) {
-      try {
-        subProjects.value = await api.syncSubProjects(id.value)
-        await store.refreshProjects()
-      } catch { /* 忽略 */ }
-    }
+    await loadSubs()
+    if (project.value) await syncFromInfer(infer.value)
     if (subProjects.value.length && !selectedSubId.value) selectedSubId.value = subProjects.value[0].id
     if (selectedSubId.value && !subProjects.value.some(s => s.id === selectedSubId.value)) {
       selectedSubId.value = subProjects.value[0]?.id || ''
@@ -116,24 +106,6 @@ const layout = computed(() => infer.value?.layout || 'single')
 const candidates = computed(() => infer.value?.candidates || [])
 
 // ---- 子项目管理 ----
-const syncSubs = ref(false)
-async function syncSubProjects() {
-  if (!project.value) return
-  if (!await ask.ask({ title: '重新扫描子项目？', message: '将把子项目列表与磁盘实际状态对齐：\n· 独立项目会登记/更新\n· 已不存在的子项目会被移除（含其目标与记录）', danger: true, confirmText: '重新扫描' })) return
-  syncSubs.value = true
-  saveErr.value = ''
-  try {
-    subProjects.value = await api.syncSubProjects(project.value.id)
-    if (subProjects.value.length && !subProjects.value.some(s => s.id === selectedSubId.value)) {
-      selectedSubId.value = subProjects.value[0].id
-    }
-    await store.refreshProjects()
-    await loadBuildOptions()
-    toast.push('success', '子项目已同步', `共 ${subProjects.value.length} 个`)
-  } catch (e:any) { saveErr.value = String(e?.message || e) }
-  finally { syncSubs.value = false }
-}
-
 // ---- 子项目配置向导：逐个完善未配置的子项目 ----
 const wizardOpen = ref(false)
 const wizardIndex = ref(0)
@@ -205,23 +177,6 @@ async function wizardSkip() {
   }
 }
 
-// 展开工作区子项目为其内部子包
-async function expandSub() {
-  const sub = selectedSub.value
-  if (!project.value || !sub) return
-  const n = targets.value.filter(t => t.subProjectId === sub.id).length
-  let msg = `将把「${sub.name}」展开为其内部子包（第一层），并删除它自身的配置项。`
-  if (n) msg += `\n注意：它名下已有 ${n} 个目标会被一并删除。`
-  if (!await ask.ask({ title: '展开为内部子包？', message: msg, danger: true, confirmText: '展开' })) return
-  saveErr.value = ''
-  try {
-    subProjects.value = await api.expandSubProject(sub.id)
-    selectedSubId.value = subProjects.value[0]?.id || ''
-    await store.refreshTargets(); await store.refreshRuns(); await store.refreshReleases()
-    toast.push('success', '已展开子包', `共 ${subProjects.value.length} 个子项目`)
-  } catch (e:any) { saveErr.value = String(e?.message || e) }
-}
-
 // ---- 一键部署：弹窗选择要部署的目标 ----
 const bulkOpen = ref(false)
 const bulkBusy = ref(false)
@@ -282,39 +237,12 @@ function openAddSub() {
 }
 
 async function confirmAddSub() {
-  if (!project.value) return
-  const rel = addSubPathInput.value.trim().replace(/^\/+|\/+$/g, '')
-  if (!rel) { saveErr.value = '请输入子目录相对路径'; return }
-  const path = rel
+  const path = addSubPathInput.value.trim()
+  if (!path) { saveErr.value = '请输入子目录相对路径'; return }
   addSubOpen.value = false
   saveErr.value = ''
-  try {
-    const full = `${project.value.rootPath.replace(/\/+$/, '')}/${path}`
-    const inf = await api.inferProject(full)
-    await api.saveSubProject({
-      projectId: project.value.id, path, name: path.split('/').filter(Boolean).pop() || path,
-      stackType: inf.stack,
-      buildConfig: {
-        installCmd: inf.installCmd?.value || '', buildCmd: inf.buildCmd?.value || '',
-        artifactPath: inf.artifactPath?.value || '', packageManager: inf.packageManager?.value,
-        runInstall: true,
-      },
-      inferResult: inf,
-    })
-    await load()
-    toast.push('success', '子项目已添加', path)
-  } catch (e:any) { saveErr.value = String(e?.message || e) }
-}
-
-async function removeSub(id: string) {
-  const sub = subProjects.value.find(s => s.id === id)
-  if (!await ask.ask({ title: '删除子项目？', message: `将删除「${sub?.name || id}」及其名下的目标、版本包与运行记录。\n服务器不受影响。\n此操作不可恢复！`, danger: true, confirmText: '删除', doubleConfirm: true, subject: '子项目' })) return
-  try {
-    await api.deleteSubProject(id)
-    if (selectedSubId.value === id) selectedSubId.value = ''
-    await load()
-    toast.push('info', '子项目已删除')
-  } catch (e:any) { saveErr.value = String(e?.message || e) }
+  await addSubByPath(path)
+  await load()
 }
 
 async function reinferSub() {
@@ -348,9 +276,7 @@ async function saveCurrent() {
   saving.value = true
   saveErr.value = ''
   try {
-    const saved = await api.saveSubProject(sub)
-    const idx = subProjects.value.findIndex(s => s.id === saved.id)
-    if (idx >= 0) subProjects.value[idx] = { ...saved }
+    const saved = await saveSub(sub)
     savedOk.value = true
     toast.push('success', '子项目已保存', saved.name)
     window.clearTimeout(savedTimer)
@@ -617,8 +543,8 @@ async function deleteThisProject() {
                 <div class="infer-field__label">子项目（{{ subProjects.length }}）</div>
                 <div class="row row--gap">
                   <Button variant="ghost" size='sm' @click="openAddSub">+ 添加</Button>
-                  <Button variant="ghost" size='sm' @click="syncSubProjects" :disabled="syncSubs">{{ syncSubs ? '扫描中…' : '重新扫描' }}</Button>
-                  <Button variant="secondary" size='sm' v-if="selectedSub?.inferResult?.layout && selectedSub.inferResult.layout !== 'single'" @click="expandSub">展开子包</Button>
+                  <Button variant="ghost" size='sm' @click="syncSubProjects">{{ syncing ? '扫描中…' : '重新扫描' }}</Button>
+                  <Button variant="secondary" size='sm' v-if="selectedSub?.inferResult?.layout && selectedSub.inferResult.layout !== 'single'" @click="expandSub(selectedSub!.id)">展开子包</Button>
                   <Button variant="destructive" size='sm' v-if="selectedSub" @click="removeSub(selectedSub.id)">删除</Button>
                 </div>
               </div>
@@ -645,7 +571,7 @@ async function deleteThisProject() {
                 <span class="faint" style="font-size:var(--t-2xs)">{{ c.manifest }} · 产物 {{ c.artifactPath || '—' }}</span>
                 <span class="grow"></span>
               </div>
-              <Button size='sm' style="align-self:flex-start" @click="syncSubProjects" :disabled="syncSubs">{{ syncSubs ? '生成中…' : '生成子项目' }}</Button>
+              <Button size='sm' style="align-self:flex-start" @click="syncSubProjects">{{ syncing ? '生成中…' : '生成子项目' }}</Button>
               <span class="hint">点「生成子项目」把这些子目录登记为子项目，每个子项目可独立配置构建命令并挂载自己的部署目标。monorepo 也可不生成，直接用根目录构建命令（如 turbo run build）。</span>
             </div>
             <div v-if="bf" class="field-row">
@@ -797,8 +723,6 @@ async function deleteThisProject() {
 </template>
 
 <style scoped>
-.toolbar { position:sticky; top:0; z-index:10; display:flex; align-items:center; justify-content:space-between; gap:var(--s-4); height:52px; padding:0 var(--s-7); border-bottom:1px solid var(--border-subtle); background:color-mix(in srgb, var(--bg-base) 88%, transparent); backdrop-filter:blur(10px); }
-.toolbar__title { font-size:var(--t-md); font-weight:600; display:flex; align-items:center; gap:var(--s-3); }
 .body { padding: var(--s-6) var(--s-7) var(--s-8); }
 .detail { display:grid; grid-template-columns:minmax(0,1fr) 360px; gap:var(--s-5); align-items:start; }
 .detail__col { display:flex; flex-direction:column; gap:var(--s-4); }
