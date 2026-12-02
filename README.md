@@ -70,11 +70,19 @@ pnpm install
 
 **macOS 首次打开提示"已损坏，无法打开"？**
 
-安装包未做 Apple 开发者签名，从浏览器下载的文件会被 Gatekeeper 隔离拦截。在终端执行一次以下命令即可正常打开（每个新版本下载后执行一次）：
+这是 macOS Gatekeeper 的拦截，**应用本身没有损坏**。原因：安装包未做 Apple 开发者签名（签名与公证需 Apple Developer Program，$99/年），从浏览器下载的文件会带上 `com.apple.quarantine` 隔离标记，macOS 对"未签名 + 被隔离"的应用会直接报"已损坏"。
+
+**解决**：在终端执行一次以下命令，清除隔离标记后再打开（每个新版本下载后执行一次）：
 
 ```bash
 xattr -cr "/Applications/Local Deploy Panel.app"
 ```
+
+> 说明：
+> - 如果还没把 App 拖进「应用程序」文件夹，把路径换成 DMG 挂载目录里的路径即可。
+> - 可用 `xattr -l "/Applications/Local Deploy Panel.app"` 确认是否还残留 `com.apple.quarantine`。
+> - 提示"已损坏"≠真的损坏：从本机源码构建（`pnpm tauri build`）产物直接打开则不会遇到该提示。
+> - 彻底消除该提示需要 Developer ID 证书签名 + 公证（notarization），CI 配置位在 `.github/workflows/release.yml`，如需接入见仓库 Issue 讨论。
 
 **Windows**：若 SmartScreen 提示，点击"更多信息 → 仍要运行"。
 
