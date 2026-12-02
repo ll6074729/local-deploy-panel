@@ -1,7 +1,10 @@
 <script setup lang="ts">
+import { Input } from '@/components/ui/input'
+import { Button } from '@/components/ui/button'
 import { ref, onMounted } from 'vue'
 import { useAppStore } from '../stores/app'
 import { useConfirmStore } from '../stores/confirm'
+import { Checkbox } from '@/components/ui/checkbox'
 import { api } from '../lib/api'
 import type { Settings } from '../types'
 
@@ -79,29 +82,29 @@ onMounted(async () => { api.checkUpdate().then(i => upd.value = i).catch(() => {
 
 <template>
   <div>
-    <div class="toolbar"><div class="toolbar__title">设置</div><div class="row row--gap"><span v-if="saveOk" style="color:var(--success);font-size:var(--t-sm)">已保存</span><span v-if="saveErr" style="color:var(--danger);font-size:var(--t-sm)">{{ saveErr }}</span><button class="btn btn--primary btn--sm" @click="save" :disabled="saving">{{ saving?'保存中…':'保存设置' }}</button></div></div>
+    <div class="toolbar"><div class="toolbar__title">设置</div><div class="row row--gap"><span v-if="saveOk" style="color:var(--success);font-size:var(--t-sm)">已保存</span><span v-if="saveErr" style="color:var(--danger);font-size:var(--t-sm)">{{ saveErr }}</span><Button size='sm' @click="save" :disabled="saving">{{ saving?'保存中…':'保存设置' }}</Button></div></div>
     <div class="body"><div class="set-grid">
       <div class="set-nav"><button class="is-on">版本与存储</button><button class="is-on">日志</button><button class="is-on">诊断信息</button></div>
       <div style="display:flex;flex-direction:column;gap:var(--s-4);max-width:720px">
         <div class="card"><div class="card__head"><div class="card__title">版本保留</div></div><div class="card__body" style="padding-top:var(--s-2);padding-bottom:var(--s-2)">
-          <div class="set-row"><div><div class="set-row__t">每个项目保留版本数</div><div class="set-row__d">超出后按时间删除最旧版本。</div></div><div class="row row--gap"><input v-model.number="s.keepReleases" class="input mono" style="width:72px;text-align:center" type="number" min="1" max="50"><span class="faint">个</span></div></div>
-          <div class="set-row"><div><div class="set-row__t">自动清理</div><div class="set-row__d">关闭后仅提示超出，不自动删除。</div></div><label class="check"><input type="checkbox" v-model="s.autoCleanup"><span class="check__box"></span></label></div>
-          <div class="set-row"><div><div class="set-row__t">磁盘占用提醒阈值</div><div class="set-row__d">版本库超过此值时提示清理。</div></div><div class="row row--gap"><input v-model.number="s.diskThresholdGb" class="input mono" style="width:72px;text-align:center" type="number" min="1"><span class="faint">GB</span></div></div>
+          <div class="set-row"><div><div class="set-row__t">每个项目保留版本数</div><div class="set-row__d">超出后按时间删除最旧版本。</div></div><div class="row row--gap"><Input class="mono" v-model.number="s.keepReleases" style="width:72px;text-align:center" type="number" min="1" max="50" /><span class="faint">个</span></div></div>
+          <div class="set-row"><div><div class="set-row__t">自动清理</div><div class="set-row__d">关闭后仅提示超出，不自动删除。</div></div><Checkbox v-model="s.autoCleanup" /></div>
+          <div class="set-row"><div><div class="set-row__t">磁盘占用提醒阈值</div><div class="set-row__d">版本库超过此值时提示清理。</div></div><div class="row row--gap"><Input class="mono" v-model.number="s.diskThresholdGb" style="width:72px;text-align:center" type="number" min="1" /><span class="faint">GB</span></div></div>
           <div class="set-row"><div><div class="set-row__t">版本库位置</div><div class="set-row__d mono" style="font-size:var(--t-xs)">{{ s.releaseDir }}</div></div></div>
         </div></div>
         <div class="card"><div class="card__head"><div class="card__title">日志</div></div><div class="card__body" style="padding-top:var(--s-2);padding-bottom:var(--s-2)">
-          <div class="set-row"><div><div class="set-row__t">部署日志保留天数</div><div class="set-row__d">过期日志文件自动删除，部署记录仍保留。</div></div><div class="row row--gap"><input v-model.number="s.logKeepDays" class="input mono" style="width:72px;text-align:center" type="number" min="1"><span class="faint">天</span></div></div>
+          <div class="set-row"><div><div class="set-row__t">部署日志保留天数</div><div class="set-row__d">过期日志文件自动删除，部署记录仍保留。</div></div><div class="row row--gap"><Input class="mono" v-model.number="s.logKeepDays" style="width:72px;text-align:center" type="number" min="1" /><span class="faint">天</span></div></div>
         </div></div>
         <div class="card">
-          <div class="card__head"><div class="card__title">数据管理</div><button class="btn btn--secondary btn--sm" @click="openDataDir">打开数据目录</button></div>
+          <div class="card__head"><div class="card__title">数据管理</div><Button variant="secondary" size='sm' @click="openDataDir">打开数据目录</Button></div>
           <div class="card__body" style="padding-top:var(--s-2);padding-bottom:var(--s-2)">
             <div class="set-row"><div><div class="set-row__t">数据存储位置</div><div class="set-row__d mono" style="font-size:var(--t-xs)">{{ dataInfo?.appDir || '…' }}</div><div class="set-row__d">卸载或重装应用不会影响此目录，只有你在应用内删除数据（或点下方清除）才会删除。</div></div></div>
             <div class="set-row"><div><div class="set-row__t">占用大小</div><div class="set-row__d" v-if="dataInfo">配置数据库 {{ fmtBytes(dataInfo.dbBytes) }} · 本地版本库 {{ fmtBytes(dataInfo.releasesBytes) }} · 部署日志 {{ fmtBytes(dataInfo.logsBytes) }} · 缓存 {{ fmtBytes(dataInfo.cachesBytes) }}</div></div></div>
-            <div class="set-row"><div><div class="set-row__t">清除全部本机数据</div><div class="set-row__d">删除所有配置、记录、版本包、日志和保存的服务器凭据，不可恢复。</div></div><button class="btn btn--danger btn--sm" :disabled="clearing" @click="clearAll">{{ clearing ? '清除中…' : '清除全部数据' }}</button></div>
+            <div class="set-row"><div><div class="set-row__t">清除全部本机数据</div><div class="set-row__d">删除所有配置、记录、版本包、日志和保存的服务器凭据，不可恢复。</div></div><Button variant="destructive" size='sm' :disabled="clearing" @click="clearAll">{{ clearing ? '清除中…' : '清除全部数据' }}</Button></div>
           </div>
         </div>
         <div class="card">
-          <div class="card__head"><div class="card__title">检查更新</div><button class="btn btn--secondary btn--sm" @click="checkUpdate" :disabled="updChecking">{{ updChecking ? '检查中…' : '检查更新' }}</button></div>
+          <div class="card__head"><div class="card__title">检查更新</div><Button variant="secondary" size='sm' @click="checkUpdate" :disabled="updChecking">{{ updChecking ? '检查中…' : '检查更新' }}</Button></div>
           <div class="card__body" style="padding-top:var(--s-2);padding-bottom:var(--s-2)">
             <div class="set-row"><div><div class="set-row__t">当前版本</div><div class="set-row__d mono">v{{ upd?.currentVersion || '0.1.0' }}</div></div></div>
             <div class="set-row" v-if="upd">
@@ -109,13 +112,10 @@ onMounted(async () => { api.checkUpdate().then(i => upd.value = i).catch(() => {
                 <template v-if="upd.hasUpdate">
                   <div class="set-row__t" style="color:var(--accent)">发现新版本 v{{ upd.latestVersion }}</div>
                   <div class="row row--gap" style="margin-top:var(--s-2)">
-                    <button
-                      v-if="upd.assetUrl"
-                      class="btn btn--primary btn--sm"
+                    <Button size='sm' v-if="upd.assetUrl"
                       :disabled="updState === 'downloading' || updState === 'installing'"
-                      @click="updateInPlace"
-                    >{{ updState === 'downloading' ? '下载更新包…' : updState === 'installing' ? '安装中，即将重启…' : updState === 'done' ? '已更新' : '应用内更新' }}</button>
-                    <button class="btn btn--secondary btn--sm" @click="openRelease">前往下载页</button>
+                      @click="updateInPlace">{{ updState === 'downloading' ? '下载更新包…' : updState === 'installing' ? '安装中，即将重启…' : updState === 'done' ? '已更新' : '应用内更新' }}</Button>
+                    <Button variant="secondary" size='sm' @click="openRelease">前往下载页</Button>
                   </div>
                   <div class="hint" style="margin-top:var(--s-2)">应用内更新会自动下载、替换并重启{{ isMac ? '（macOS 自动清除隔离标记）' : '（Windows 退出后由安装器接管）' }}。</div>
                   <pre v-if="upd.notes" class="cmd-block" style="white-space:pre-wrap;margin-top:var(--s-2);padding:var(--s-3);font-size:var(--t-2xs);max-height:200px;overflow:auto">{{ upd.notes }}</pre>
@@ -125,7 +125,7 @@ onMounted(async () => { api.checkUpdate().then(i => upd.value = i).catch(() => {
             </div>
           </div>
         </div>
-        <div class="card"><div class="card__head"><div class="card__title">诊断信息</div><button class="btn btn--secondary btn--sm" @click="copyDiag">复制</button></div><div class="card__body"><pre class="cmd-block" style="white-space:pre-wrap;margin:0;padding:var(--s-4);font-size:var(--t-xs)">{{ diag }}</pre></div></div>
+        <div class="card"><div class="card__head"><div class="card__title">诊断信息</div><Button variant="secondary" size='sm' @click="copyDiag">复制</Button></div><div class="card__body"><pre class="cmd-block" style="white-space:pre-wrap;margin:0;padding:var(--s-4);font-size:var(--t-xs)">{{ diag }}</pre></div></div>
         <div class="notice notice--accent"><span class="notice__icon">i</span><div>本工具不上传任何项目信息、路径、凭据或日志。全部数据保存在本机。</div></div>
       </div>
     </div></div>

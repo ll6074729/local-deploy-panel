@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { Input } from '@/components/ui/input'
+import { Button } from '@/components/ui/button'
 import { ref, computed, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAppStore } from '../stores/app'
@@ -111,7 +113,7 @@ async function createProject() {
       <div class="toolbar__title">项目 <span class="badge">{{ store.projects.length }}</span></div>
       <div class="row row--gap">
         <div class="search"><span style="color:var(--text-disabled)">⌕</span><input v-model="q" placeholder="搜索项目名或路径" /></div>
-        <button class="btn btn--primary btn--sm" @click="openCreate">+ 新建项目</button>
+        <Button size='sm' @click="openCreate">+ 新建项目</Button>
       </div>
     </div>
 
@@ -126,17 +128,17 @@ async function createProject() {
 
       <div v-if="creating" class="overlay" @click.self="creating=false">
         <div class="dialog" style="max-width:560px">
-          <div class="dialog__head"><div><div class="dialog__title">新建项目</div><div class="faint" style="font-size:var(--t-xs);margin-top:4px">选择根目录后自动识别技术栈和构建命令。</div></div><button class="btn btn--ghost btn--sm btn--icon" @click="creating=false">✕</button></div>
+          <div class="dialog__head"><div><div class="dialog__title">新建项目</div><div class="faint" style="font-size:var(--t-xs);margin-top:4px">选择根目录后自动识别技术栈和构建命令。</div></div><Button variant="ghost" size='icon-sm' @click="creating=false">✕</Button></div>
           <div class="dialog__body">
             <div v-if="createErr" class="notice notice--danger" style="margin-bottom:var(--s-4)"><span class="notice__icon">!</span><div>{{ createErr }}</div></div>
-            <label class="field"><span class="label">项目名称（可选）</span><input v-model="form.name" class="input" placeholder="留空则用目录名" /></label>
+            <label class="field"><span class="label">项目名称（可选）</span><Input v-model="form.name" placeholder="留空则用目录名" /></label>
             <label class="field" style="margin-top:var(--s-4)"><span class="label">项目根目录</span>
               <div class="row row--gap">
-                <input v-model="form.rootPath" class="input grow mono" list="recent-roots" placeholder="/path/to/project，可下拉选择或手填" />
+                <Input class="grow mono" v-model="form.rootPath" list="recent-roots" placeholder="/path/to/project，可下拉选择或手填" />
                 <datalist id="recent-roots">
                   <option v-for="r in recentRoots" :key="r" :value="r">{{ r }}</option>
                 </datalist>
-                <button class="btn btn--secondary" @click="pickDir">浏览…</button>
+                <Button variant="secondary" size='default' @click="pickDir">浏览…</Button>
               </div>
               <span v-if="recentRoots.length" class="hint">下拉可选择之前用过的目录</span>
             </label>
@@ -151,7 +153,7 @@ async function createProject() {
                 <span class="cand__path mono">{{ c.path }}</span>
                 <span class="faint" style="font-size:var(--t-2xs)">{{ c.manifest }}</span>
                 <span class="grow"></span>
-                <button class="btn btn--secondary btn--sm" @click="pickRootCandidate(c)">选这个</button>
+                <Button variant="secondary" size='sm' @click="pickRootCandidate(c)">选这个</Button>
               </div>
               <span class="hint">点「选这个」会把根目录切换到该子目录并重新识别；monorepo 也可不选，直接用根目录构建命令（如 turbo run build）。</span>
             </div>
@@ -162,8 +164,8 @@ async function createProject() {
             </div>
           </div>
           <div class="dialog__foot">
-            <button class="btn btn--ghost" @click="creating=false">取消</button>
-            <button class="btn btn--primary" @click="createProject" :disabled="submitting || !form.rootPath.trim()">{{ submitting ? '创建中…' : '创建并识别' }}</button>
+            <Button variant="ghost" size='default' @click="creating=false">取消</Button>
+            <Button size='default' @click="createProject" :disabled="submitting || !form.rootPath.trim()">{{ submitting ? '创建中…' : '创建并识别' }}</Button>
           </div>
         </div>
       </div>
@@ -172,7 +174,7 @@ async function createProject() {
         <div class="empty__icon">◼</div>
         <div class="empty__title">还没有项目</div>
         <div class="empty__desc">新建一个项目，LDP 会自动识别技术栈并推断构建命令。</div>
-        <button class="btn btn--primary" @click="openCreate">+ 新建项目</button>
+        <Button size='default' @click="openCreate">+ 新建项目</Button>
       </div>
 
       <div v-else class="proj-list">
@@ -187,8 +189,8 @@ async function createProject() {
             <div class="proj__stat"><b>{{ lastRun(p.id)?.status === 'SUCCESS' ? '成功' : (lastRun(p.id)?.status ?? '—') }}</b><span>最近部署</span></div>
           </div>
           <div class="proj__go">
-            <button class="btn btn--danger btn--ghost btn--sm" :disabled="deletingId===p.id" @click.stop="deleteProject(p)">{{ deletingId===p.id ? '删除中…' : '删除' }}</button>
-            <button class="btn btn--secondary btn--sm" @click.stop="router.push(`/projects/${p.id}`)">进入</button>
+            <Button variant="destructive" size='sm' :disabled="deletingId===p.id" @click.stop="deleteProject(p)">{{ deletingId===p.id ? '删除中…' : '删除' }}</Button>
+            <Button variant="secondary" size='sm' @click.stop="router.push(`/projects/${p.id}`)">进入</Button>
           </div>
         </div>
       </div>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Button } from '@/components/ui/button'
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAppStore } from '../stores/app'
@@ -117,7 +118,7 @@ watch(runId, async () => { logs.value = []; await load(); await preloadLogs() })
     <div class="run__head">
       <div>
         <div class="run__title">
-          <button class="btn btn--ghost btn--sm" @click="router.back()">←</button>
+          <Button variant="ghost" size='sm' @click="router.back()">←</Button>
           <span>{{ run.type==='rollback' ? '回滚' : '部署' }} · {{ project?.name || run.projectId }} <span class="faint">→</span> {{ target?.name || run.targetId }}</span>
           <span class="env" :class="envInfo.cls">{{ envInfo.label }}</span>
           <span v-if="run.type==='rollback'" class="optag optag--rollback">回滚</span>
@@ -132,8 +133,8 @@ watch(runId, async () => { logs.value = []; await load(); await preloadLogs() })
         </div>
       </div>
       <div class="row row--gap">
-        <button v-if="!['SUCCESS','FAILED','ABORTED'].includes(run.status)" class="btn btn--secondary btn--sm" @click="abort">中止</button>
-        <button v-if="run.logPath" class="btn btn--ghost btn--sm" @click="removeRunLog(run.id)">删除日志</button>
+        <Button variant="secondary" size='sm' v-if="!['SUCCESS','FAILED','ABORTED'].includes(run.status)" @click="abort">中止</Button>
+        <Button variant="ghost" size='sm' v-if="run.logPath" @click="removeRunLog(run.id)">删除日志</Button>
       </div>
     </div>
 
@@ -191,8 +192,8 @@ watch(runId, async () => { logs.value = []; await load(); await preloadLogs() })
   <div v-else-if="actionErr" class="body">
     <div class="notice notice--danger"><span class="notice__icon">!</span><div>{{ actionErr }}</div></div>
     <div class="row row--gap" style="margin-top:var(--s-4)">
-      <button class="btn btn--primary" @click="load">重试</button>
-      <button class="btn btn--secondary" @click="router.push('/projects')">返回项目</button>
+      <Button size='default' @click="load">重试</Button>
+      <Button variant="secondary" size='default' @click="router.push('/projects')">返回项目</Button>
     </div>
   </div>
   <div v-else class="body"><div class="notice"><span class="notice__icon">…</span><div>加载运行记录…</div></div></div>

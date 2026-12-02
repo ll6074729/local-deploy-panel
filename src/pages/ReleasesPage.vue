@@ -1,8 +1,12 @@
 <script setup lang="ts">
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Button } from '@/components/ui/button'
 import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAppStore } from '../stores/app'
 import { useConfirmStore } from '../stores/confirm'
+import { Checkbox } from '@/components/ui/checkbox'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { api } from '../lib/api'
 
 const store = useAppStore(); const router = useRouter(); const ask = useConfirmStore()
@@ -66,7 +70,7 @@ async function deleteSelected() {
     <div class="toolbar">
       <div class="toolbar__title">版本管理 <span class="badge">{{ store.releases.length }}</span></div>
       <div class="row row--gap">
-        <button class="btn btn--danger btn--sm" :disabled="actionBusy || !selected.length" @click="deleteSelected">删除所选</button>
+        <Button variant="destructive" size='sm' :disabled="actionBusy || !selected.length" @click="deleteSelected">删除所选</Button>
       </div>
     </div>
     <div class="body">
@@ -81,10 +85,28 @@ async function deleteSelected() {
         <div class="card__head">
           <div class="card__title">全部版本</div>
           <div class="row row--gap">
-            <select v-model="projectFilter" class="select" style="width:140px;height:28px;font-size:var(--t-sm)"><option value="">全部项目</option><option v-for="p in store.projects" :key="p.id" :value="p.id">{{ p.name }}</option></select>
-            <select v-model="targetFilter" class="select" style="width:160px;height:28px;font-size:var(--t-sm)"><option value="">全部目标</option><option v-for="t in store.targets" :key="t.id" :value="t.id">{{ t.name }}</option></select>
-            <select v-model="envFilter" class="select" style="width:110px;height:28px;font-size:var(--t-sm)"><option value="">全部环境</option><option v-for="e in envOptions" :key="e" :value="e">{{ envLabel(e) }}</option></select>
-            <button v-if="projectFilter || targetFilter || envFilter" class="btn btn--ghost btn--sm" @click="projectFilter='';targetFilter='';envFilter=''">清除筛选</button>
+            <Select v-model="projectFilter">
+  <SelectTrigger class="w-full" style="width:140px;height:28px;font-size:var(--t-sm)"><SelectValue placeholder="" /></SelectTrigger>
+  <SelectContent>
+      <SelectItem value="">全部项目</SelectItem>
+      <SelectItem v-for="p in store.projects" :key="p.id" :value="p.id">{{ p.name }}</SelectItem>
+  </SelectContent>
+</Select>
+            <Select v-model="targetFilter">
+  <SelectTrigger class="w-full" style="width:160px;height:28px;font-size:var(--t-sm)"><SelectValue placeholder="" /></SelectTrigger>
+  <SelectContent>
+      <SelectItem value="">全部目标</SelectItem>
+      <SelectItem v-for="t in store.targets" :key="t.id" :value="t.id">{{ t.name }}</SelectItem>
+  </SelectContent>
+</Select>
+            <Select v-model="envFilter">
+  <SelectTrigger class="w-full" style="width:110px;height:28px;font-size:var(--t-sm)"><SelectValue placeholder="" /></SelectTrigger>
+  <SelectContent>
+      <SelectItem value="">全部环境</SelectItem>
+      <SelectItem v-for="e in envOptions" :key="e" :value="e">{{ envLabel(e) }}</SelectItem>
+  </SelectContent>
+</Select>
+            <Button variant="ghost" size='sm' v-if="projectFilter || targetFilter || envFilter" @click="projectFilter='';targetFilter='';envFilter=''">清除筛选</Button>
           </div>
         </div>
         <div style="overflow:auto">
@@ -92,7 +114,7 @@ async function deleteSelected() {
             <thead><tr><th style="width:36px"></th><th>版本 · 线上状态</th><th>项目 / 目标</th><th class="col-r">大小</th><th>状态</th><th class="col-r">时间</th><th style="width:160px"></th></tr></thead>
             <tbody>
               <tr v-for="r in rows" :key="r.id">
-                <td><label class="check"><input type="checkbox" :value="r.id" v-model="selected"><span class="check__box"></span></label></td>
+                <td><Checkbox :model-value="selected.includes(r.id)" @update:model-value="selected.includes(r.id) ? selected = selected.filter(x => x !== r.id) : selected.push(r.id)" /></td>
                 <td class="cell-strong">
                   <div class="mono" style="font-size:var(--t-sm)">{{ r.version }}</div>
                   <div class="ver-live" :class="isCurrent(r)?'':'ver-live--off'" style="margin-top:3px">{{ isCurrent(r)?'当前线上':'已被替换' }}</div>
@@ -105,7 +127,7 @@ async function deleteSelected() {
                 <td><span class="badge" :class="r.status==='AVAILABLE'?'badge--success':r.status==='MISSING'?'badge--danger':''">{{ r.status }}</span> <span class="badge" :class="(r.location||'local')==='remote'?'badge--info':''">{{ (r.location||'local')==='remote'?'线上':'本地' }}</span></td>
                 <td class="col-r mono num" style="font-size:var(--t-sm)">{{ fmtTime(r.createdAt) }}</td>
                 <td class="col-r">
-                  <button class="btn btn--ghost btn--sm" :disabled="isCurrent(r) || r.status!=='AVAILABLE'" @click="confirmRollback={releaseId:r.id,targetId:r.targetId}">{{ isCurrent(r)?'已在线':'回滚到此处' }}</button>
+                  <Button variant="ghost" size='sm' :disabled="isCurrent(r) || r.status!=='AVAILABLE'" @click="confirmRollback={releaseId:r.id,targetId:r.targetId}">{{ isCurrent(r)?'已在线':'回滚到此处' }}</Button>
                 </td>
               </tr>
               <tr v-if="!rows.length"><td colspan="7"><div class="empty" style="padding:var(--s-6)"><div class="empty__title">暂无版本</div><div class="empty__desc">成功部署后，产物会自动存入本地版本库。</div></div></td></tr>
@@ -115,15 +137,18 @@ async function deleteSelected() {
       </div>
     </div>
 
-    <div v-if="confirmRollback" class="overlay">
-      <div class="dialog" style="max-width:540px">
-        <div class="dialog__head"><div><div class="dialog__title">回滚版本 <span class="optag optag--rollback">回滚</span></div><div class="faint" style="font-size:var(--t-xs);margin-top:4px">将把目标切回所选版本，跳过构建。</div></div><button class="btn btn--ghost btn--sm btn--icon" @click="confirmRollback=null">✕</button></div>
-        <div class="dialog__body">
-          <div class="notice notice--warn"><span class="notice__icon">!</span><div>回滚会生成一条新的回滚记录，不覆盖原部署记录。原版本仍保留，可再次回滚回来。</div></div>
-        </div>
-        <div class="dialog__foot"><button class="btn btn--secondary" @click="confirmRollback=null" :disabled="actionBusy">取消</button><button class="btn btn--primary" @click="doRollback" :disabled="actionBusy">{{ actionBusy ? '回滚中…' : '确认回滚' }}</button></div>
-      </div>
-    </div>
+    <Dialog :open="!!confirmRollback" @update:open="(v: boolean) => { if (!v) confirmRollback = null }">
+      <DialogContent class="max-w-[540px]">
+        <DialogHeader>
+          <DialogTitle>回滚版本 <span class="optag optag--rollback">回滚</span></DialogTitle>
+          <DialogDescription>将把目标切回所选版本，跳过构建。回滚会生成一条新的回滚记录，不覆盖原部署记录；原版本仍保留，可再次回滚回来。</DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <Button variant="outline" @click="confirmRollback=null" :disabled="actionBusy">取消</Button>
+          <Button @click="doRollback" :disabled="actionBusy">{{ actionBusy ? '回滚中…' : '确认回滚' }}</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   </div>
 </template>
 

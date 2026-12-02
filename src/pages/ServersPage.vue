@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Input } from '@/components/ui/input'
+import { Button } from '@/components/ui/button'
 import { ref } from 'vue'
 import { useAppStore } from '../stores/app'
 import { useConfirmStore } from '../stores/confirm'
@@ -57,7 +60,7 @@ async function test(s: Server) {
   <div>
     <div class="toolbar">
       <div class="toolbar__title">服务器 <span class="badge">{{ store.servers.length }}</span></div>
-      <div class="row row--gap"><button class="btn btn--primary btn--sm" @click="open()">+ 添加服务器</button></div>
+      <div class="row row--gap"><Button size='sm' @click="open()">+ 添加服务器</Button></div>
     </div>
     <div class="body">
       <div v-if="pageErr" class="notice notice--danger" style="margin-bottom:var(--s-4)"><span class="notice__icon">!</span><div>{{ pageErr }}</div></div>
@@ -66,7 +69,7 @@ async function test(s: Server) {
         <span style="margin-left:auto;white-space:nowrap">凭证存系统钥匙串，不写入数据库</span>
       </div>
 
-      <div v-if="!store.servers.length" class="empty"><div class="empty__icon">▦</div><div class="empty__title">还没有服务器</div><div class="empty__desc">先添加一台服务器，项目目标才能引用它。</div><button class="btn btn--primary" @click="open()">+ 添加服务器</button></div>
+      <div v-if="!store.servers.length" class="empty"><div class="empty__icon">▦</div><div class="empty__title">还没有服务器</div><div class="empty__desc">先添加一台服务器，项目目标才能引用它。</div><Button size='default' @click="open()">+ 添加服务器</Button></div>
 
       <div class="srv-list">
         <div v-for="s in store.servers" :key="s.id" class="srv">
@@ -84,9 +87,9 @@ async function test(s: Server) {
             <div v-if="testMsg[s.id]" class="hint" style="margin-top:4px">{{ testMsg[s.id] }}</div>
           </div>
           <div class="srv__acts">
-            <button class="btn btn--ghost btn--sm" @click="test(s)" :disabled="testing===s.id">{{ testing===s.id?'测试中…':'测试连接' }}</button>
-            <button class="btn btn--secondary btn--sm" @click="open(s)">编辑</button>
-            <button class="btn btn--ghost btn--sm" @click="remove(s)">删除</button>
+            <Button variant="ghost" size='sm' @click="test(s)" :disabled="testing===s.id">{{ testing===s.id?'测试中…':'测试连接' }}</Button>
+            <Button variant="secondary" size='sm' @click="open(s)">编辑</Button>
+            <Button variant="ghost" size='sm' @click="remove(s)">删除</Button>
           </div>
         </div>
       </div>
@@ -95,22 +98,28 @@ async function test(s: Server) {
     <div v-if="show" class="drawer-host">
       <div class="scrim" @click="show=false"></div>
       <div class="drawer">
-        <div class="drawer__head"><div><div class="drawer__title">{{ form.id ? '编辑服务器' : '添加服务器' }}</div><div class="hint">凭据只存系统钥匙串，数据库只保存引用。</div></div><button class="btn btn--ghost btn--sm btn--icon" @click="show=false">✕</button></div>
+        <div class="drawer__head"><div><div class="drawer__title">{{ form.id ? '编辑服务器' : '添加服务器' }}</div><div class="hint">凭据只存系统钥匙串，数据库只保存引用。</div></div><Button variant="ghost" size='icon-sm' @click="show=false">✕</Button></div>
         <div class="drawer__body" style="display:flex;flex-direction:column;gap:var(--s-4)">
           <div v-if="saveErr" class="notice notice--danger"><span class="notice__icon">!</span><div>{{ saveErr }}</div></div>
-          <label class="field"><span class="label">名称</span><input v-model="form.name" class="input" placeholder="生产机 A" /></label>
+          <label class="field"><span class="label">名称</span><Input v-model="form.name" placeholder="生产机 A" /></label>
           <div class="field-row">
-            <label class="field"><span class="label">地址</span><input v-model="form.host" class="input mono" placeholder="10.0.0.1" /></label>
-            <label class="field"><span class="label">端口</span><input v-model.number="form.port" type="number" class="input mono" /></label>
+            <label class="field"><span class="label">地址</span><Input class="mono" v-model="form.host" placeholder="10.0.0.1" /></label>
+            <label class="field"><span class="label">端口</span><Input class="mono" v-model.number="form.port" type="number" /></label>
           </div>
-          <label class="field"><span class="label">用户名</span><input v-model="form.username" class="input mono" /></label>
-          <label class="field"><span class="label">认证方式</span><select v-model="form.authType" class="select"><option value="key">SSH 密钥</option><option value="password">密码</option></select></label>
+          <label class="field"><span class="label">用户名</span><Input class="mono" v-model="form.username" /></label>
+          <label class="field"><span class="label">认证方式</span><Select v-model="form.authType">
+  <SelectTrigger class="w-full"><SelectValue placeholder="" /></SelectTrigger>
+  <SelectContent>
+      <SelectItem value="key">SSH 密钥</SelectItem>
+      <SelectItem value="password">密码</SelectItem>
+  </SelectContent>
+</Select></label>
           <label class="field"><span class="label">{{ form.authType==='key' ? '私钥路径或私钥内容' : '密码（保存到系统钥匙串）' }}</span>
-            <input v-model="form.credential" class="input mono" :type="form.authType==='password' ? 'password' : 'text'" autocomplete="off" :placeholder="form.authType==='key'?'~/.ssh/id_ed25519 或粘贴私钥':'输入密码'" />
+            <Input class="mono" v-model="form.credential" :type="form.authType==='password' ? 'password' : 'text'" autocomplete="off" :placeholder="form.authType==='key'?'~/.ssh/id_ed25519 或粘贴私钥':'输入密码'" />
           </label>
           <div class="hint">服务器配置存本地 SQLite，凭据通过系统钥匙串保存，不写入数据库。{{ form.authType==='password' ? '密码认证直接使用系统 OpenSSH，无需安装 sshpass。' : '支持路径、~ 展开，或直接粘贴私钥内容。' }}</div>
         </div>
-        <div class="drawer__foot"><button class="btn btn--ghost" @click="show=false">取消</button><button class="btn btn--primary grow" @click="save" :disabled="saving || !form.name||!form.host||!form.username">{{ saving ? '保存中…' : '保存服务器' }}</button></div>
+        <div class="drawer__foot"><Button variant="ghost" size='default' @click="show=false">取消</Button><Button size='default' class="grow" @click="save" :disabled="saving || !form.name||!form.host||!form.username">{{ saving ? '保存中…' : '保存服务器' }}</Button></div>
       </div>
     </div>
   </div>

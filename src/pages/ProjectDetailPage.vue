@@ -1,4 +1,9 @@
 <script setup lang="ts">
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Input } from '@/components/ui/input'
+import { Checkbox } from '@/components/ui/checkbox'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Button } from '@/components/ui/button'
 import { ref, computed, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAppStore } from '../stores/app'
@@ -662,16 +667,16 @@ function removePostCmd(i: number) {
   <div v-if="project">
     <div class="toolbar">
       <div class="toolbar__title">
-        <button class="btn btn--ghost btn--sm" @click="router.push('/projects')">← 项目</button>
+        <Button variant="ghost" size='sm' @click="router.push('/projects')">← 项目</Button>
         <span>{{ project.name }}</span>
         <span class="stack" :class="`stack--${project.stackType}`">{{ project.stackType }}</span>
       </div>
       <div class="row row--gap">
         <span v-if="savedOk" class="saved-ok">已保存 ✓</span>
-        <button class="btn btn--secondary btn--sm" @click="showPreview">预览命令</button>
-        <button v-if="targetsInView.length" class="btn btn--accent btn--sm" @click="openBulkDeploy">⚡ 一键部署</button>
-        <button class="btn btn--primary btn--sm" @click="saveCurrent" :disabled="saving">{{ saving ? '保存中…' : '保存' }}</button>
-        <button class="btn btn--danger btn--sm" @click="deleteThisProject">删除项目</button>
+        <Button variant="secondary" size='sm' @click="showPreview">预览命令</Button>
+        <Button size='sm' v-if="targetsInView.length" @click="openBulkDeploy">⚡ 一键部署</Button>
+        <Button size='sm' @click="saveCurrent" :disabled="saving">{{ saving ? '保存中…' : '保存' }}</Button>
+        <Button variant="destructive" size='sm' @click="deleteThisProject">删除项目</Button>
       </div>
     </div>
 
@@ -685,7 +690,7 @@ function removePostCmd(i: number) {
               <template v-if="hasSubs">子项目构建配置 · {{ selectedSub?.name }} <span class="stack" :class="`stack--${selectedSub?.stackType}`">{{ selectedSub?.stackType }}</span></template>
               <template v-else>识别结果 <span v-if="infer" class="conf" :class="infer.confidence==='high'?'conf--high':infer.confidence==='medium'?'conf--mid':'conf--low'">{{ infer.confidence === 'high' ? '高置信度' : infer.confidence === 'medium' ? '中置信度' : '低置信度' }}</span></template>
             </div>
-            <button class="btn btn--secondary btn--sm" @click="hasSubs ? reinferSub() : runInfer()" :disabled="inferring">{{ inferring ? '识别中…' : '重新识别' }}</button>
+            <Button variant="secondary" size='sm' @click="hasSubs ? reinferSub() : runInfer()" :disabled="inferring">{{ inferring ? '识别中…' : '重新识别' }}</Button>
           </div>
           <div class="card__body" style="display:flex;flex-direction:column;gap:var(--s-4)">
             <div v-if="infer" class="row row--gap" style="flex-wrap:wrap">
@@ -696,10 +701,10 @@ function removePostCmd(i: number) {
               <div class="row row--between">
                 <div class="infer-field__label">子项目（{{ subProjects.length }}）</div>
                 <div class="row row--gap">
-                  <button class="btn btn--ghost btn--sm" @click="openAddSub">+ 添加</button>
-                  <button class="btn btn--ghost btn--sm" @click="syncSubProjects" :disabled="syncSubs">{{ syncSubs ? '扫描中…' : '重新扫描' }}</button>
-                  <button v-if="selectedSub?.inferResult?.layout && selectedSub.inferResult.layout !== 'single'" class="btn btn--secondary btn--sm" @click="expandSub">展开子包</button>
-                  <button v-if="selectedSub" class="btn btn--danger btn--sm" @click="removeSub(selectedSub.id)">删除</button>
+                  <Button variant="ghost" size='sm' @click="openAddSub">+ 添加</Button>
+                  <Button variant="ghost" size='sm' @click="syncSubProjects" :disabled="syncSubs">{{ syncSubs ? '扫描中…' : '重新扫描' }}</Button>
+                  <Button variant="secondary" size='sm' v-if="selectedSub?.inferResult?.layout && selectedSub.inferResult.layout !== 'single'" @click="expandSub">展开子包</Button>
+                  <Button variant="destructive" size='sm' v-if="selectedSub" @click="removeSub(selectedSub.id)">删除</Button>
                 </div>
               </div>
               <div class="row row--gap" style="flex-wrap:wrap">
@@ -725,38 +730,52 @@ function removePostCmd(i: number) {
                 <span class="faint" style="font-size:var(--t-2xs)">{{ c.manifest }} · 产物 {{ c.artifactPath || '—' }}</span>
                 <span class="grow"></span>
               </div>
-              <button class="btn btn--primary btn--sm" style="align-self:flex-start" @click="syncSubProjects" :disabled="syncSubs">{{ syncSubs ? '生成中…' : '生成子项目' }}</button>
+              <Button size='sm' style="align-self:flex-start" @click="syncSubProjects" :disabled="syncSubs">{{ syncSubs ? '生成中…' : '生成子项目' }}</Button>
               <span class="hint">点「生成子项目」把这些子目录登记为子项目，每个子项目可独立配置构建命令并挂载自己的部署目标。monorepo 也可不生成，直接用根目录构建命令（如 turbo run build）。</span>
             </div>
             <div v-if="bf" class="field-row">
               <template v-if="!hasSubs">
                 <label class="infer-field"><div class="infer-field__label">技术栈</div>
-                  <select v-model="project.stackType" class="select"><option value="vue">vue</option><option value="node">node</option><option value="php">php</option><option value="java">java</option><option value="unknown">unknown</option></select>
+                  <Select v-model="project.stackType">
+  <SelectTrigger class="w-full"><SelectValue placeholder="" /></SelectTrigger>
+  <SelectContent>
+      <SelectItem value="vue">vue</SelectItem>
+      <SelectItem value="node">node</SelectItem>
+      <SelectItem value="php">php</SelectItem>
+      <SelectItem value="java">java</SelectItem>
+      <SelectItem value="unknown">unknown</SelectItem>
+  </SelectContent>
+</Select>
                 </label>
               </template>
-              <label class="infer-field"><div class="infer-field__label">包管理器</div><input v-model="bf.packageManager" class="input mono" placeholder="npm / pnpm / yarn / maven..." /></label>
+              <label class="infer-field"><div class="infer-field__label">包管理器</div><Input class="mono" v-model="bf.packageManager" placeholder="npm / pnpm / yarn / maven..." /></label>
               <div class="infer-field" style="grid-column:1/-1">
-                <label class="check">
-                  <input type="checkbox" v-model="bf.runInstall">
-                  <span class="check__box"></span>
-                  <span>执行安装命令</span>
-                </label>
+                <Checkbox v-model="bf.runInstall">执行安装命令</Checkbox>
                 <span class="hint">本地依赖已安装时可关闭，部署时会跳过安装步骤（命令仍保留）。</span>
               </div>
-              <label class="infer-field" style="grid-column:1/-1"><div class="infer-field__label">安装命令</div><input v-model="bf.installCmd" class="input mono" :disabled="bf.runInstall === false" placeholder="如 pnpm install --frozen-lockfile" /></label>
+              <label class="infer-field" style="grid-column:1/-1"><div class="infer-field__label">安装命令</div><Input class="mono" v-model="bf.installCmd" :disabled="bf.runInstall === false" placeholder="如 pnpm install --frozen-lockfile" /></label>
               <label class="infer-field" style="grid-column:1/-1">
                 <div class="infer-field__label">构建命令</div>
-                <select class="select" :value="bf.buildCmd || ''" @change="pickProjectBuild(($event.target as HTMLSelectElement).value)">
-                  <option value="">{{ loadingBuildOptions ? '读取配置中…' : '从配置文件选择命令…' }}</option>
-                  <option v-for="o in buildOptions" :key="o.cmd" :value="o.cmd">{{ o.label }}（{{ o.source }}）</option>
-                  <option v-if="bf.buildCmd && !buildOptions.some(o => o.cmd === bf!.buildCmd)" :value="bf.buildCmd">自定义 / 已失效：{{ bf.buildCmd }}</option>
-                </select>
-                <input v-model="bf.buildCmd" class="input mono" placeholder="选择后仍可手动修改，如 pnpm build" />
+                <Select :model-value="bf.buildCmd || ''" @update:model-value="pickProjectBuild">
+  <SelectTrigger class="w-full"><SelectValue placeholder="" /></SelectTrigger>
+  <SelectContent>
+      <SelectItem value="">{{ loadingBuildOptions ? '读取配置中…' : '从配置文件选择命令…' }}</SelectItem>
+      <SelectItem v-for="o in buildOptions" :key="o.cmd" :value="o.cmd">{{ o.label }}（{{ o.source }}）</SelectItem>
+      <SelectItem v-if="bf.buildCmd && !buildOptions.some(o => o.cmd === bf!.buildCmd)" :value="bf.buildCmd">自定义 / 已失效：{{ bf.buildCmd }}</SelectItem>
+  </SelectContent>
+</Select>
+                <Input class="mono" v-model="bf.buildCmd" placeholder="选择后仍可手动修改，如 pnpm build" />
               </label>
-              <label class="infer-field"><div class="infer-field__label">产物路径</div><input v-model="bf.artifactPath" class="input mono" placeholder="dist / build / target..." /></label>
+              <label class="infer-field"><div class="infer-field__label">产物路径</div><Input class="mono" v-model="bf.artifactPath" placeholder="dist / build / target..." /></label>
               <template v-if="!hasSubs">
                 <label class="infer-field"><div class="infer-field__label">依赖策略</div>
-                  <select v-model="project.depStrategy" class="select"><option value="remote">远端安装</option><option value="local">本地随包上传</option></select>
+                  <Select v-model="project.depStrategy">
+  <SelectTrigger class="w-full"><SelectValue placeholder="" /></SelectTrigger>
+  <SelectContent>
+      <SelectItem value="remote">远端安装</SelectItem>
+      <SelectItem value="local">本地随包上传</SelectItem>
+  </SelectContent>
+</Select>
                 </label>
               </template>
             </div>
@@ -766,7 +785,7 @@ function removePostCmd(i: number) {
         </div>
 
         <div class="card">
-          <div class="card__head"><div class="card__title">目标{{ hasSubs && selectedSub ? ` · ${selectedSub.name}` : '' }} <span class="badge">{{ targetsInView.length }}</span></div><button class="btn btn--secondary btn--sm" @click="openTarget()">+ 添加目标</button></div>
+          <div class="card__head"><div class="card__title">目标{{ hasSubs && selectedSub ? ` · ${selectedSub.name}` : '' }} <span class="badge">{{ targetsInView.length }}</span></div><Button variant="secondary" size='sm' @click="openTarget()">+ 添加目标</Button></div>
           <div class="card__body" style="display:flex;flex-direction:column;gap:var(--s-2)">
             <div v-if="!targetsInView.length" class="empty" style="padding:var(--s-6)"><div class="empty__title">还没有目标</div><div class="empty__desc">先在「服务器」页配好主机，再在这里只填目录。</div></div>
             <div v-for="t in targetsInView" :key="t.id" class="target">
@@ -779,10 +798,10 @@ function removePostCmd(i: number) {
                 </div>
               </div>
               <div class="row row--gap">
-                <button class="btn btn--ghost btn--sm" @click="openRecords(t)">记录</button>
-                <button class="btn btn--ghost btn--sm" @click="openTarget(t)">编辑</button>
-                <button class="btn btn--ghost btn--sm" @click="removeTarget(t.id)">删除</button>
-                <button class="btn btn--primary btn--sm" @click="deployTarget(t.id)">部署</button>
+                <Button variant="ghost" size='sm' @click="openRecords(t)">记录</Button>
+                <Button variant="ghost" size='sm' @click="openTarget(t)">编辑</Button>
+                <Button variant="ghost" size='sm' @click="removeTarget(t.id)">删除</Button>
+                <Button size='sm' @click="deployTarget(t.id)">部署</Button>
               </div>
             </div>
           </div>
@@ -793,14 +812,14 @@ function removePostCmd(i: number) {
         <div class="card">
           <div class="card__head"><div class="card__title">项目信息</div></div>
           <div class="card__body" style="display:flex;flex-direction:column;gap:var(--s-3)">
-            <label class="field"><span class="label">名称</span><input v-model="project.name" class="input" /></label>
+            <label class="field"><span class="label">名称</span><Input v-model="project.name" /></label>
             <label class="field"><span class="label">根目录</span>
               <div class="row row--gap">
-                <input v-model="project.rootPath" class="input mono grow" list="recent-roots-detail" />
+                <Input class="mono grow" v-model="project.rootPath" list="recent-roots-detail" />
                 <datalist id="recent-roots-detail">
                   <option v-for="r in recentRoots" :key="r" :value="r">{{ r }}</option>
                 </datalist>
-                <button class="btn btn--secondary btn--sm" @click="browseRoot">浏览…</button>
+                <Button variant="secondary" size='sm' @click="browseRoot">浏览…</Button>
               </div>
             </label>
             <div class="hint">版本备份位置在「目标」设置里按目标选择（本地版本库 / 线上目标目录）。路径、命令、版本号等技术数据使用等宽字体显示。</div>
@@ -814,37 +833,46 @@ function removePostCmd(i: number) {
       <div class="drawer">
         <div class="drawer__head">
           <div><div class="drawer__title">{{ editingTarget.id ? '编辑目标' : '添加目标' }}</div><div class="hint">只选服务器 + 填目录。主机和凭据在「服务器」页集中管理。</div></div>
-          <button class="btn btn--ghost btn--sm btn--icon" @click="showTargetDrawer=false">✕</button>
+          <Button variant="ghost" size='icon-sm' @click="showTargetDrawer=false">✕</Button>
         </div>
         <div class="drawer__body" style="display:flex;flex-direction:column;gap:var(--s-4)">
           <div v-if="targetErr" class="notice notice--danger"><span class="notice__icon">!</span><div>{{ targetErr }}</div></div>
           <label class="field"><span class="label">服务器</span>
-            <select v-model="editingTarget.serverId" class="select">
-              <option value="" disabled>选择服务器</option>
-              <option v-for="s in serverOptions" :key="s.id" :value="s.id">{{ s.name }} · {{ s.host }}:{{ s.port }}</option>
-            </select>
+            <Select v-model="editingTarget.serverId">
+  <SelectTrigger class="w-full"><SelectValue placeholder="选择服务器" /></SelectTrigger>
+  <SelectContent>
+      <SelectItem value="" disabled>选择服务器</SelectItem>
+      <SelectItem v-for="s in serverOptions" :key="s.id" :value="s.id">{{ s.name }} · {{ s.host }}:{{ s.port }}</SelectItem>
+  </SelectContent>
+</Select>
             <span class="hint" v-if="!serverOptions.length">还没有服务器，先去 <router-link to="/servers" style="color:var(--accent)">服务器页</router-link> 新建。</span>
           </label>
-          <label class="field"><span class="label">远端目录</span><input v-model="editingTarget.remoteDir" class="input mono" placeholder="/www/site-a" /></label>
-          <label class="field"><span class="label">目标名称</span><input v-model="editingTarget.name" class="input" placeholder="留空自动生成" /></label>
+          <label class="field"><span class="label">远端目录</span><Input class="mono" v-model="editingTarget.remoteDir" placeholder="/www/site-a" /></label>
+          <label class="field"><span class="label">目标名称</span><Input v-model="editingTarget.name" placeholder="留空自动生成" /></label>
           <div class="field-row">
             <label class="field"><span class="label">环境标签</span>
               <div class="row row--gap">
-                <select :value="envSelectValue" @change="onEnvSelect(($event.target as HTMLSelectElement).value)" class="select">
-                  <option value="test">测试</option>
-                  <option value="preview">预览</option>
-                  <option value="prod">生产</option>
-                  <option value="__custom__">自定义…</option>
-                </select>
-                <input v-if="envCustom" v-model="editingTarget.envTag" class="input" style="min-width:0" placeholder="如 staging / uat" />
+                <Select :model-value="envSelectValue" @update:model-value="onEnvSelect">
+  <SelectTrigger class="w-full"><SelectValue placeholder="" /></SelectTrigger>
+  <SelectContent>
+      <SelectItem value="test">测试</SelectItem>
+      <SelectItem value="preview">预览</SelectItem>
+      <SelectItem value="prod">生产</SelectItem>
+      <SelectItem value="__custom__">自定义…</SelectItem>
+  </SelectContent>
+</Select>
+                <Input v-if="envCustom" v-model="editingTarget.envTag" style="min-width:0" placeholder="如 staging / uat" />
               </div>
             </label>
             <label class="field"><span class="label">备份位置</span>
-              <select v-model="editingTarget.backupLocation" class="select">
-                <option value="">继承项目（{{ project.backupLocation === 'remote' ? '线上目标目录' : '本地版本库' }}）</option>
-                <option value="local">本地版本库</option>
-                <option value="remote">线上目标目录</option>
-              </select>
+              <Select v-model="editingTarget.backupLocation">
+  <SelectTrigger class="w-full"><SelectValue placeholder="" /></SelectTrigger>
+  <SelectContent>
+      <SelectItem value="">继承项目（{{ project.backupLocation === 'remote' ? '线上目标目录' : '本地版本库' }}）</SelectItem>
+      <SelectItem value="local">本地版本库</SelectItem>
+      <SelectItem value="remote">线上目标目录</SelectItem>
+  </SelectContent>
+</Select>
             </label>
           </div>
           <div class="hint">部署方式：产物直接解压到你填写的目标目录，不生成 releases / current 等额外目录；版本备份存到上面选择的本地版本库或线上目录。</div>
@@ -853,63 +881,68 @@ function removePostCmd(i: number) {
           <div class="build-override">
             <div class="row row--between">
               <span class="label">构建配置（留空继承项目）</span>
-              <button class="btn btn--ghost btn--sm" @click="previewTarget">预览生效命令</button>
+              <Button variant="ghost" size='sm' @click="previewTarget">预览生效命令</Button>
             </div>
             <label class="field" style="margin-top:var(--s-2)"><span class="label">安装</span>
-              <select v-model="editBuild.installMode" class="select">
-                <option value="inherit">继承项目（{{ inheritedBuild.runInstall ? '执行' : '跳过' }}）</option>
-                <option value="run">执行安装</option>
-                <option value="skip">跳过安装</option>
-              </select>
+              <Select v-model="editBuild.installMode">
+  <SelectTrigger class="w-full"><SelectValue placeholder="" /></SelectTrigger>
+  <SelectContent>
+      <SelectItem value="inherit">继承项目（{{ inheritedBuild.runInstall ? '执行' : '跳过' }}）</SelectItem>
+      <SelectItem value="run">执行安装</SelectItem>
+      <SelectItem value="skip">跳过安装</SelectItem>
+  </SelectContent>
+</Select>
             </label>
             <label class="field" style="margin-top:var(--s-2)"><span class="label">安装命令</span>
-              <input v-model="editBuild.installCmd" class="input mono" :placeholder="inheritedBuild.installCmd || '继承项目（未配置）'" />
+              <Input class="mono" v-model="editBuild.installCmd" :placeholder="inheritedBuild.installCmd || '继承项目（未配置）'" />
             </label>
             <label class="field" style="margin-top:var(--s-2)"><span class="label">构建命令</span>
-              <select class="select" :value="editBuild.buildCmd || ''" @change="pickTargetBuild(($event.target as HTMLSelectElement).value)">
-                <option value="">继承项目（{{ inheritedBuild.buildCmd || '未配置' }}）</option>
-                <option v-for="o in buildOptions" :key="o.cmd" :value="o.cmd">{{ o.label }}（{{ o.source }}）</option>
-                <option v-if="editBuild.buildCmd && !buildOptions.some(o => o.cmd === editBuild.buildCmd)" :value="editBuild.buildCmd">自定义 / 已失效：{{ editBuild.buildCmd }}</option>
-              </select>
-              <input v-model="editBuild.buildCmd" class="input mono" :placeholder="inheritedBuild.buildCmd || '继承项目（未配置）'" />
+              <Select :model-value="editBuild.buildCmd || ''" @update:model-value="pickTargetBuild">
+  <SelectTrigger class="w-full"><SelectValue placeholder="" /></SelectTrigger>
+  <SelectContent>
+      <SelectItem value="">继承项目（{{ inheritedBuild.buildCmd || '未配置' }}）</SelectItem>
+      <SelectItem v-for="o in buildOptions" :key="o.cmd" :value="o.cmd">{{ o.label }}（{{ o.source }}）</SelectItem>
+      <SelectItem v-if="editBuild.buildCmd && !buildOptions.some(o => o.cmd === editBuild.buildCmd)" :value="editBuild.buildCmd">自定义 / 已失效：{{ editBuild.buildCmd }}</SelectItem>
+  </SelectContent>
+</Select>
+              <Input class="mono" v-model="editBuild.buildCmd" :placeholder="inheritedBuild.buildCmd || '继承项目（未配置）'" />
             </label>
             <label class="field" style="margin-top:var(--s-2)"><span class="label">产物路径</span>
-              <input v-model="editBuild.artifactPath" class="input mono" :placeholder="inheritedBuild.artifactPath || '继承项目（如 dist）'" />
+              <Input class="mono" v-model="editBuild.artifactPath" :placeholder="inheritedBuild.artifactPath || '继承项目（如 dist）'" />
             </label>
             <div class="hint" style="margin-top:var(--s-2)">当前生效：<span class="mono">{{ effectiveText }}</span></div>
           </div>
 
           <div class="field">
-            <div class="row row--between"><span class="label">后置命令</span><button class="btn btn--ghost btn--sm" @click="addPostCmd">+ 添加</button></div>
+            <div class="row row--between"><span class="label">后置命令</span><Button variant="ghost" size='sm' @click="addPostCmd">+ 添加</Button></div>
             <div v-for="(c,i) in editingTarget.postCommands" :key="c.id" style="display:grid;grid-template-columns:1fr auto auto auto;gap:var(--s-2);margin-top:var(--s-2);align-items:center">
-              <input v-model="c.cmd" class="input mono" placeholder="pm2 restart app" />
-              <input v-model.number="c.timeoutSec" class="input mono" style="width:76px" type="number" min="1" />
-              <label class="check"><input type="checkbox" v-model="c.ignoreError"><span class="check__box"></span><span style="font-size:var(--t-xs)">忽略失败</span></label>
-              <button class="btn btn--ghost btn--sm" @click="removePostCmd(i)">删</button>
+              <Input class="mono" v-model="c.cmd" placeholder="pm2 restart app" />
+              <Input class="mono" v-model.number="c.timeoutSec" style="width:76px" type="number" min="1" />
+              <Checkbox v-model="c.ignoreError" class="scale-90">忽略失败</Checkbox>
+              <Button variant="ghost" size='sm' @click="removePostCmd(i)">删</Button>
             </div>
           </div>
         </div>
         <div class="drawer__foot">
-          <button class="btn btn--ghost" @click="showTargetDrawer=false">取消</button>
-          <button class="btn btn--primary grow" @click="saveTarget" :disabled="savingTarget || !editingTarget.serverId || !editingTarget.remoteDir">{{ savingTarget ? '保存中…' : '保存目标' }}</button>
+          <Button variant="ghost" size='default' @click="showTargetDrawer=false">取消</Button>
+          <Button size='default' class="grow" @click="saveTarget" :disabled="savingTarget || !editingTarget.serverId || !editingTarget.remoteDir">{{ savingTarget ? '保存中…' : '保存目标' }}</Button>
         </div>
       </div>
     </div>
 
-    <div v-if="recordsTarget" class="overlay" @click.self="recordsTarget=null">
-      <div class="dialog" style="max-width:760px;max-height:80vh;display:flex;flex-direction:column">
-        <div class="dialog__head" style="display:flex;align-items:center;justify-content:space-between">
-          <div>
-            <div class="dialog__title">记录 · {{ recordsTarget.name }} <span class="badge" :class="envBadge(recordsTarget.envTag)">{{ envLabel(recordsTarget.envTag) }}</span></div>
-            <div class="faint" style="font-size:var(--t-xs);margin-top:4px"><span class="mono">{{ serverName(recordsTarget.serverId) }} · {{ recordsTarget.remoteDir }}</span></div>
-          </div>
-          <div class="row row--gap">
-            <button class="btn btn--secondary btn--sm" :class="{'btn--primary': recordsTab==='runs'}" @click="recordsTab='runs'">部署记录 {{ recordsRuns.length }}</button>
-            <button class="btn btn--secondary btn--sm" :class="{'btn--primary': recordsTab==='files'}" @click="recordsTab='files'">本地版本包 {{ recordsReleases.length }}</button>
-            <button class="btn btn--ghost btn--sm btn--icon" @click="recordsTarget=null">✕</button>
-          </div>
-        </div>
-        <div class="dialog__body" style="overflow:auto;padding-bottom:var(--s-5)">
+    <Dialog :open="!!recordsTarget" @update:open="(v: boolean) => { if (!v) recordsTarget = null }">
+      <DialogContent class="max-w-[760px] max-h-[80vh] flex flex-col gap-2 p-5">
+        <DialogHeader>
+          <DialogTitle class="flex items-center justify-between">
+            <span>记录 · {{ recordsTarget?.name }} <span class="badge" :class="envBadge(recordsTarget?.envTag)">{{ envLabel(recordsTarget?.envTag) }}</span></span>
+            <span class="row row--gap">
+              <Button :variant="recordsTab==='runs' ? 'default' : 'secondary'" size='sm' @click="recordsTab='runs'">部署记录 {{ recordsRuns.length }}</Button>
+              <Button :variant="recordsTab==='files' ? 'default' : 'secondary'" size='sm' @click="recordsTab='files'">本地版本包 {{ recordsReleases.length }}</Button>
+            </span>
+          </DialogTitle>
+          <DialogDescription><span class="mono">{{ serverName(recordsTarget?.serverId || '') }} · {{ recordsTarget?.remoteDir }}</span></DialogDescription>
+        </DialogHeader>
+        <div style="overflow:auto;padding-bottom:var(--s-5)">
           <div v-if="recordsErr" class="notice notice--danger"><span class="notice__icon">!</span><div>{{ recordsErr }}</div></div>
           <div v-if="recordsLoading" class="faint" style="padding:var(--s-4)">加载中…</div>
           <div v-else-if="!recordsRows.length" class="empty" style="padding:var(--s-6)">
@@ -927,9 +960,9 @@ function removePostCmd(i: number) {
                 <td class="mono" style="font-size:var(--t-sm)">{{ store.releaseById[r.toReleaseId || r.releaseId || '']?.version || '-' }}</td>
                 <td style="max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" :title="r.errorMessage || ''">{{ r.errorMessage || (r.steps?.done?.status==='success' ? '部署完成' : '-') }}</td>
                 <td class="col-r" style="white-space:nowrap">
-                  <button class="btn btn--ghost btn--sm" @click="goRun(r.id)">查看</button>
-                  <button class="btn btn--ghost btn--sm" @click="removeRunLog(r.id)">删日志</button>
-                  <button class="btn btn--ghost btn--sm" @click="removeRun(r.id)">删记录</button>
+                  <Button variant="ghost" size='sm' @click="goRun(r.id)">查看</Button>
+                  <Button variant="ghost" size='sm' @click="removeRunLog(r.id)">删日志</Button>
+                  <Button variant="ghost" size='sm' @click="removeRun(r.id)">删记录</Button>
                 </td>              </tr>
             </tbody>
           </table>
@@ -947,36 +980,33 @@ function removePostCmd(i: number) {
                 <td><span class="badge" :class="(r.location || 'local')==='remote'?'badge--info':''">{{ (r.location || 'local')==='remote'?'线上':'本地' }}</span></td>
                 <td><div class="mono rec-path" :title="r.artifactPath">{{ r.artifactPath }}</div></td>
                 <td class="col-r" style="white-space:nowrap">
-                  <button
-                    class="btn btn--ghost btn--sm"
-                    :disabled="store.targetById[r.targetId]?.currentReleaseId === r.id || r.status !== 'AVAILABLE'"
-                    @click="rollbackTo(r)"
-                  >{{ store.targetById[r.targetId]?.currentReleaseId === r.id ? '已在线' : '回滚到此处' }}</button>
-                  <button v-if="(r.location || 'local') !== 'remote'" class="btn btn--ghost btn--sm" @click="reveal(r)">文件位置</button>
+                  <Button variant="ghost" size='sm' :disabled="store.targetById[r.targetId]?.currentReleaseId === r.id || r.status !== 'AVAILABLE'"
+                    @click="rollbackTo(r)">{{ store.targetById[r.targetId]?.currentReleaseId === r.id ? '已在线' : '回滚到此处' }}</Button>
+                  <Button variant="ghost" size='sm' v-if="(r.location || 'local') !== 'remote'" @click="reveal(r)">文件位置</Button>
                 </td>
               </tr>
             </tbody>
           </table>
         </div>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
 
     <div v-if="addSubOpen" class="overlay" @click.self="addSubOpen=false">
       <div class="dialog" style="max-width:520px">
         <div class="dialog__head"><div>
           <div class="dialog__title">添加子项目</div>
           <div class="faint" style="font-size:var(--t-xs);margin-top:4px">输入相对项目根目录的路径（可包含多级），保存时会自动识别技术栈与构建命令。</div>
-        </div><button class="btn btn--ghost btn--sm btn--icon" @click="addSubOpen=false">✕</button></div>
+        </div><Button variant="ghost" size='icon-sm' @click="addSubOpen=false">✕</Button></div>
         <div class="dialog__body">
           <label class="field"><span class="label">子目录相对路径</span>
-            <input v-model="addSubPathInput" class="input mono" placeholder="如 backend-admin/packages/web 或 love-api" @keydown.enter="confirmAddSub" />
+            <Input class="mono" v-model="addSubPathInput" placeholder="如 backend-admin/packages/web 或 love-api" @keydown.enter="confirmAddSub" />
           </label>
           <div class="hint" style="margin-top:var(--s-3)">示例：<span class="mono">backend-admin/packages/web-ele</span></div>
         </div>
-        <div class="dialog__foot">
-          <button class="btn btn--ghost" @click="addSubOpen=false">取消</button>
-          <button class="btn btn--primary" @click="confirmAddSub">添加并识别</button>
-        </div>
+        <DialogFooter>
+          <Button variant="outline" @click="addSubOpen=false">取消</Button>
+          <Button @click="confirmAddSub">添加并识别</Button>
+        </DialogFooter>
       </div>
     </div>
 
@@ -985,31 +1015,34 @@ function removePostCmd(i: number) {
         <div class="dialog__head"><div>
           <div class="dialog__title">配置子项目 {{ wizardIndex + 1 }}/{{ subProjects.length }} · {{ wizardSub.name }} <span class="stack" :class="`stack--${wizardSub.stackType}`">{{ wizardSub.stackType }}</span></div>
           <div class="faint" style="font-size:var(--t-xs);margin-top:4px"><span class="mono">{{ wizardFullPath }}</span></div>
-        </div><button class="btn btn--ghost btn--sm btn--icon" @click="wizardOpen=false">✕</button></div>
+        </div><Button variant="ghost" size='icon-sm' @click="wizardOpen=false">✕</Button></div>
         <div class="dialog__body">
           <div v-if="saveErr" class="notice notice--danger" style="margin-bottom:var(--s-4)"><span class="notice__icon">!</span><div>{{ saveErr }}</div></div>
           <label class="field"><span class="label">安装命令（本地依赖已装好可留空）</span>
-            <input v-model="wizardSub.buildConfig.installCmd" class="input mono" placeholder="如 pnpm install --frozen-lockfile" />
+            <Input class="mono" v-model="wizardSub.buildConfig.installCmd" placeholder="如 pnpm install --frozen-lockfile" />
           </label>
           <label class="field" style="margin-top:var(--s-4)"><span class="label">构建命令</span>
-            <select class="select" :value="wizardSub.buildConfig.buildCmd || ''" @change="wizardPickBuild(($event.target as HTMLSelectElement).value)">
-              <option value="">手动填写 / 从配置选择…</option>
-              <option v-for="o in wizardBuildOptions" :key="o.cmd" :value="o.cmd">{{ o.label }}（{{ o.source }}）</option>
-              <option v-if="wizardSub.buildConfig.buildCmd && !wizardBuildOptions.some(o => o.cmd === wizardSub!.buildConfig.buildCmd)" :value="wizardSub.buildConfig.buildCmd">自定义 / 已失效：{{ wizardSub.buildConfig.buildCmd }}</option>
-            </select>
-            <input v-model="wizardSub.buildConfig.buildCmd" class="input mono" style="margin-top:var(--s-2)" placeholder="如 pnpm run build" />
+            <Select :model-value="wizardSub.buildConfig.buildCmd || ''" @update:model-value="wizardPickBuild">
+  <SelectTrigger class="w-full"><SelectValue placeholder="" /></SelectTrigger>
+  <SelectContent>
+      <SelectItem value="">手动填写 / 从配置选择…</SelectItem>
+      <SelectItem v-for="o in wizardBuildOptions" :key="o.cmd" :value="o.cmd">{{ o.label }}（{{ o.source }}）</SelectItem>
+      <SelectItem v-if="wizardSub.buildConfig.buildCmd && !wizardBuildOptions.some(o => o.cmd === wizardSub!.buildConfig.buildCmd)" :value="wizardSub.buildConfig.buildCmd">自定义 / 已失效：{{ wizardSub.buildConfig.buildCmd }}</SelectItem>
+  </SelectContent>
+</Select>
+            <Input class="mono" v-model="wizardSub.buildConfig.buildCmd" style="margin-top:var(--s-2)" placeholder="如 pnpm run build" />
           </label>
           <label class="field" style="margin-top:var(--s-4)"><span class="label">产物路径</span>
-            <input v-model="wizardSub.buildConfig.artifactPath" class="input mono" placeholder="dist / build / target..." />
+            <Input class="mono" v-model="wizardSub.buildConfig.artifactPath" placeholder="dist / build / target..." />
           </label>
           <div class="hint" style="margin-top:var(--s-3)">配置会在保存后记住；后续可随时在详情页修改。</div>
         </div>
-        <div class="dialog__foot">
-          <button class="btn btn--ghost" @click="wizardSkip">跳过此子项目</button>
+        <DialogFooter class="justify-start">
+          <Button variant="ghost" @click="wizardSkip">跳过此子项目</Button>
           <span class="grow"></span>
-          <button class="btn btn--secondary" @click="wizardSave(false)" :disabled="wizardSaving">{{ wizardSaving ? '保存中…' : '仅保存' }}</button>
-          <button class="btn btn--primary" @click="wizardSave(true)" :disabled="wizardSaving">{{ wizardSaving ? '保存中…' : '保存并配置下一个' }}</button>
-        </div>
+          <Button variant="secondary" @click="wizardSave(false)" :disabled="wizardSaving">{{ wizardSaving ? '保存中…' : '仅保存' }}</Button>
+          <Button @click="wizardSave(true)" :disabled="wizardSaving">{{ wizardSaving ? '保存中…' : '保存并配置下一个' }}</Button>
+        </DialogFooter>
       </div>
     </div>
 
@@ -1018,14 +1051,14 @@ function removePostCmd(i: number) {
         <div class="dialog__head"><div>
           <div class="dialog__title">⚡ 一键部署</div>
           <div class="faint" style="font-size:var(--t-xs);margin-top:4px">勾选要部署的目标，多个任务并行执行、结果逐个弹提示。</div>
-        </div><button class="btn btn--ghost btn--sm btn--icon" @click="bulkOpen=false">✕</button></div>
+        </div><Button variant="ghost" size='icon-sm' @click="bulkOpen=false">✕</Button></div>
         <div class="dialog__body" style="overflow:auto">
           <div class="row row--between" style="margin-bottom:var(--s-2)">
             <span class="label">已选 {{ bulkSelected.length }} / {{ bulkRows.length }}</span>
-            <button class="btn btn--ghost btn--sm" @click="toggleAllBulk">{{ bulkSelected.length === bulkRows.length ? '全不选' : '全选' }}</button>
+            <Button variant="ghost" size='sm' @click="toggleAllBulk">{{ bulkSelected.length === bulkRows.length ? '全不选' : '全选' }}</Button>
           </div>
           <div v-for="t in bulkRows" :key="t.id" class="target" style="cursor:pointer" @click="toggleBulk(t.id)">
-            <label class="check" @click.stop><input type="checkbox" :checked="bulkSelected.includes(t.id)" @change="toggleBulk(t.id)"><span class="check__box"></span></label>
+            <Checkbox :model-value="bulkSelected.includes(t.id)" @update:model-value="toggleBulk(t.id)" @click.stop />
             <div class="target__main">
               <div class="target__name">{{ bulkSubName(t.id) }} <span class="faint">/</span> {{ t.name }} <span class="badge" :class="envBadge(t.envTag)">{{ envLabel(t.envTag) }}</span></div>
               <div class="target__addr">{{ serverName(t.serverId) }} · <span class="mono">{{ t.remoteDir }}</span></div>
@@ -1033,10 +1066,10 @@ function removePostCmd(i: number) {
           </div>
           <div v-if="!bulkRows.length" class="empty" style="padding:var(--s-6)"><div class="empty__title">还没有可部署的目标</div><div class="empty__desc">先为子项目添加部署目标。</div></div>
         </div>
-        <div class="dialog__foot">
-          <button class="btn btn--ghost" @click="bulkOpen=false">取消</button>
-          <button class="btn btn--primary grow" :disabled="bulkBusy || !bulkSelected.length" @click="runBulkDeploy">{{ bulkBusy ? '发起中…' : `开始部署（${bulkSelected.length}）` }}</button>
-        </div>
+        <DialogFooter>
+          <Button variant="outline" @click="bulkOpen=false">取消</Button>
+          <Button class="grow" :disabled="bulkBusy || !bulkSelected.length" @click="runBulkDeploy">{{ bulkBusy ? '发起中…' : `开始部署（${bulkSelected.length}）` }}</Button>
+        </DialogFooter>
       </div>
     </div>
   </div>
