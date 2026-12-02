@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { useAppStore } from '../stores/app'
+import { useConfirmStore } from '../stores/confirm'
 import { api } from '../lib/api'
 import type { Server } from '../types'
 
-const store = useAppStore()
+const store = useAppStore(); const ask = useConfirmStore()
 const show = ref(false)
 const form = ref<Partial<Server> & { credential?: string }>({ name:'', host:'', port:22, username:'', authType:'key', credentialRef:'' })
 const testing = ref<string | null>(null)
@@ -35,7 +36,7 @@ async function remove(s: Server) {
   try {
     const refs = await api.getServerRefs(s.id)
     if (refs.length) { pageErr.value = `该服务器被 ${refs.length} 个目标引用，不能删除：` + refs.map(r=>`${r.projectName} / ${r.targetName}`).join('、'); return }
-    if (!confirm(`删除服务器「${s.name}」？凭据也会一并清理。`)) return
+    if (!await ask.ask({ title: `删除服务器「${s.name}」？`, message: '保存的凭据也会一并清理。', danger: true, confirmText: '删除' })) return
     await api.deleteServer(s.id)
     await store.refreshServers()
   } catch (e:any) { pageErr.value = String(e?.message || e) }

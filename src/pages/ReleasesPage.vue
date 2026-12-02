@@ -2,9 +2,10 @@
 import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAppStore } from '../stores/app'
+import { useConfirmStore } from '../stores/confirm'
 import { api } from '../lib/api'
 
-const store = useAppStore(); const router = useRouter()
+const store = useAppStore(); const router = useRouter(); const ask = useConfirmStore()
 const projectFilter = ref(''); const targetFilter = ref(''); const envFilter = ref('')
 const selected = ref<string[]>([])
 const confirmRollback = ref<{ releaseId:string; targetId:string }|null>(null)
@@ -49,7 +50,7 @@ async function doRollback() {
 }
 async function deleteSelected() {
   if (!selected.value.length) return
-  if (!confirm(`删除 ${selected.value.length} 个版本？删除后无法回滚到这些版本。`)) return
+  if (!await ask.ask({ title: `删除 ${selected.value.length} 个版本？`, message: '删除后无法回滚到这些版本。', danger: true, confirmText: '删除' })) return
   actionErr.value = ''; actionBusy.value = true
   try {
     await api.deleteReleases(selected.value)

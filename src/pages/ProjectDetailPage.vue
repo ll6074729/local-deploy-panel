@@ -3,10 +3,11 @@ import { ref, computed, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAppStore } from '../stores/app'
 import { useToastStore } from '../stores/toast'
+import { useConfirmStore } from '../stores/confirm'
 import { api } from '../lib/api'
 import type { Project, Target, InferResult, BuildOption, TargetBuildConfig, DeployRun, Release, SubProject } from '../types'
 
-const route = useRoute(); const router = useRouter(); const store = useAppStore(); const toast = useToastStore()
+const route = useRoute(); const router = useRouter(); const store = useAppStore(); const toast = useToastStore(); const ask = useConfirmStore()
 const id = computed(() => route.params.id as string)
 const project = ref<Project | null>(null)
 const targets = ref<Target[]>([])
@@ -121,7 +122,7 @@ const candidates = computed(() => infer.value?.candidates || [])
 const syncSubs = ref(false)
 async function syncSubProjects() {
   if (!project.value) return
-  if (!confirm('重新扫描会把子项目列表与磁盘实际状态对齐：第一层项目会登记/更新，已不存在的子项目会被移除（含其目标与记录）。继续？')) return
+  if (!await ask.ask({ title: '重新扫描子项目？', message: '将把子项目列表与磁盘实际状态对齐：\n· 独立项目会登记/更新\n· 已不存在的子项目会被移除（含其目标与记录）', danger: true, confirmText: '重新扫描' })) return
   syncSubs.value = true
   saveErr.value = ''
   try {
@@ -223,8 +224,8 @@ async function expandSub() {
   if (!project.value || !sub) return
   const n = targets.value.filter(t => t.subProjectId === sub.id).length
   let msg = `将把「${sub.name}」展开为其内部子包（第一层），并删除它自身的配置项。`
-  if (n) msg += `\n\n注意：它名下已有 ${n} 个目标会被一并删除。`
-  if (!confirm(msg + '\n\n继续？')) return
+  if (n) msg += `\n注意：它名下已有 ${n} 个目标会被一并删除。`
+  if (!await ask.ask({ title: '展开为内部子包？', message: msg, danger: true, confirmText: '展开' })) return
   saveErr.value = ''
   try {
     subProjects.value = await api.expandSubProject(sub.id)
@@ -263,7 +264,7 @@ async function runBulkDeploy() {
     .map(t => t.name)
   let msg = `将依次发起 ${bulkSelected.value.length} 个部署任务（并行执行、各自弹结果提示）。`
   if (prodNames.length) msg += `\n\n其中【生产环境】：${prodNames.join('、')}，请确认。`
-  if (!confirm(msg + '\n\n确认开始？')) return
+  if (!await ask.ask({ title: '开始一键部署？', message: msg, danger: prodNames.length > 0, confirmText: '开始部署' })) return
   bulkBusy.value = true
   saveErr.value = ''
   try {
@@ -282,15 +283,15 @@ async function runBulkDeploy() {
 
 // ---- 删除运行日志 / 运行记录 ----
 async function removeRunLog(runId: string) {
-  if (!confirm('删除该次运行的部署日志？运行记录会保留。')) return
+  if (!await ask.ask({ title: '删除部署日志？', message: '该次运行的日志文件会被删除，运行记录保留。', danger: true, confirmText: '删除日志' })) return
   try {
     await api.deleteRunLog(runId)
     toast.push('info', '日志已删除')
   } catch (e:any) { saveErr.value = String(e?.message || e) }
 }
 async function removeRun(runId: string) {
-  if (!confirm('删除该运行记录（含日志文件）？')) return
-  if (!confirm('再次确认：真的要删除该运行记录吗？')) return
+  if (!await ask.ask({ title: '删除运行记录？', message: '将删除该条记录及其日志文件。', danger: true, confirmText: '删除' })) return
+  if (!await ask.ask({ title: '再次确认', message: '真的要删除该运行记录吗？此操作不可恢复。', danger: true, confirmText: '确认删除' })) return
   try {
     await api.deleteRun(runId)
     recordsRuns.value = recordsRuns.value.filter(r => r.id !== runId)
@@ -333,8 +334,9 @@ async function confirmAddSub() {
 }
 
 async function removeSub(id: string) {
-  if (!confirm('删除该子项目？将同时删除它名下的目标、版本包与运行记录（服务器不受影响）。')) return
-  if (!confirm('再次确认：真的要删除该子项目吗？此操作不可恢复。')) return
+  const sub = subProjects.value.find(s => s.id === id)
+  if (!await ask.ask({ title: '删除子项目？', message: `将删除「${sub?.name || id}」及其名下的目标、版本包与运行记录。\n服务器不受影响。`, danger: true, confirmText: '删除' })) return
+  if (!await ask.ask({ title: '再次确认', message: '真的要删除该子项目吗？此操作不可恢复。', danger: true, confirmText: '确认删除' })) return
   try {
     await api.deleteSubProject(id)
     if (selectedSubId.value === id) selectedSubId.value = ''
@@ -522,8 +524,9 @@ async function saveTarget() {
 }
 
 async function removeTarget(tid: string) {
-  if (!confirm('删除该目标？将同时删除它的部署记录、本地版本包与运行日志（服务器不受影响）。')) return
-  if (!confirm('再次确认：真的要删除该目标吗？此操作不可恢复。')) return
+  const tg = targets.value.find(x => x.id === tid)
+  if (!await ask.ask({ title: '删除目标？', message: `将删除「${tg?.name || tid}」及其部署记录、本地版本包与运行日志。\n服务器不受影响。`, danger: true, confirmText: '删除' })) return
+  if (!await ask.ask({ title: '再次确认', message: '真的要删除该目标吗？此操作不可恢复。', danger: true, confirmText: '确认删除' })) return
   try { await api.deleteTarget(tid); await load(); await store.refreshTargets(); await store.refreshRuns(); await store.refreshReleases() }
   catch (e:any) { saveErr.value = String(e?.message || e) }
 }
@@ -549,8 +552,7 @@ async function deployTarget(tid: string) {
     const install = project.value.buildConfig.installCmd?.trim()
     const installText = !install ? '无' : runInstall ? install : `跳过（${install}）`
     const subLine = selectedSub.value ? `子项目：${selectedSub.value.name}\n` : ''
-    const ok = confirm(`即将部署到【生产环境】\n\n项目：${project.value.name}\n${subLine}目标：${t.name}\n目录：${t.remoteDir}\n\n安装：${installText}\n构建：${buildCmd}\n产物：${artifact}\n\n确认继续？`)
-    if (!ok) return
+    if (!await ask.ask({ title: '即将部署到【生产环境】', message: `项目：${project.value.name}\n${subLine}目标：${t.name}\n目录：${t.remoteDir}\n\n安装：${installText}\n构建：${buildCmd}\n产物：${artifact}`, danger: true, confirmText: '确认部署' })) return
   }
   try {
     const run = await api.startDeploy(project.value.id, tid)
@@ -618,8 +620,7 @@ async function reveal(rel?: Release) {
 async function rollbackTo(rel: Release) {
   if (!recordsTarget.value) return
   if (store.targetById[rel.targetId]?.currentReleaseId === rel.id) return
-  const ok = confirm(`确认回滚？\n\n将用版本 ${rel.version} 的包替换线上当前内容。\n目标：${recordsTarget.value.name}\n目录：${recordsTarget.value.remoteDir}\n\n回滚过程可在运行记录中查看。`)
-  if (!ok) return
+  if (!await ask.ask({ title: '确认回滚？', message: `将用版本 ${rel.version} 的包替换线上当前内容。\n目标：${recordsTarget.value.name}\n目录：${recordsTarget.value.remoteDir}\n\n回滚过程可在运行记录中查看。`, danger: true, confirmText: '确认回滚' })) return
   recordsErr.value = ''
   try {
     const run = await api.startRollback(rel.id, rel.targetId)
@@ -633,8 +634,8 @@ function goRun(id: string) { router.push(`/runs/${id}`) }
 async function deleteThisProject() {
   if (!project.value) return
   const n = targets.value.length
-  if (!confirm(`确定删除项目「${project.value.name}」？\n\n将同时删除：${subProjects.value.length} 个子项目、${n} 个目标及其全部部署记录、本地版本包、运行日志。\n服务器与凭据不受影响。\n\n此操作不可恢复！`)) return
-  if (!confirm('再次确认：真的要删除该项目吗？')) return
+  if (!await ask.ask({ title: `删除项目「${project.value.name}」？`, message: `将同时删除：${subProjects.value.length} 个子项目、${n} 个目标及其全部部署记录、本地版本包、运行日志。\n服务器与凭据不受影响。\n此操作不可恢复！`, danger: true, confirmText: '删除' })) return
+  if (!await ask.ask({ title: '再次确认', message: '真的要删除该项目吗？此操作不可恢复。', danger: true, confirmText: '确认删除' })) return
   try {
     await api.deleteProject(project.value.id)
     await store.refreshProjects(); await store.refreshTargets(); await store.refreshRuns(); await store.refreshReleases()

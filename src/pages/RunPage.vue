@@ -3,10 +3,11 @@ import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAppStore } from '../stores/app'
 import { useToastStore } from '../stores/toast'
+import { useConfirmStore } from '../stores/confirm'
 import { api } from '../lib/api'
 import type { DeployRun, LdpEvent, StepKey, StepStatus } from '../types'
 
-const route = useRoute(); const router = useRouter(); const store = useAppStore(); const toast = useToastStore()
+const route = useRoute(); const router = useRouter(); const store = useAppStore(); const toast = useToastStore(); const ask = useConfirmStore()
 const runId = computed(() => route.params.id as string)
 const run = ref<DeployRun | null>(null)
 const logs = ref<LdpEvent[]>([])
@@ -66,7 +67,7 @@ async function load() {
 }
 async function abort() { if (!run.value) return; actionErr.value=''; try { await api.abortDeploy(run.value.id) } catch(e:any){ actionErr.value = String(e?.message||e) } }
 async function removeRunLog(runId: string) {
-  if (!confirm('删除该次运行的部署日志？运行记录会保留。')) return
+  if (!await ask.ask({ title: '删除部署日志？', message: '该次运行的日志文件会被删除，运行记录保留。', danger: true, confirmText: '删除日志' })) return
   actionErr.value = ''
   try { await api.deleteRunLog(runId); logs.value = []; toast.push('info', '日志已删除') }
   catch(e:any){ actionErr.value = String(e?.message||e) }

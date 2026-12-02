@@ -4,6 +4,7 @@ import { RouterView, RouterLink, useRoute } from 'vue-router'
 import { useAppStore } from './stores/app'
 import { useToastStore } from './stores/toast'
 import ToastHost from './components/ToastHost.vue'
+import ConfirmHost from './components/ConfirmHost.vue'
 import { api } from './lib/api'
 import appIcon from '../icons/128x128.png'
 
@@ -116,6 +117,7 @@ const nav = [
       </main>
     </div>
     <ToastHost />
+    <ConfirmHost />
   </div>
 </template>
 

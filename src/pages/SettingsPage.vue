@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
 import { useAppStore } from '../stores/app'
+import { useConfirmStore } from '../stores/confirm'
 import { api } from '../lib/api'
 import type { Settings } from '../types'
 
-const store = useAppStore()
+const store = useAppStore(); const ask = useConfirmStore()
 const s = ref<Settings>({ ...store.settings })
 const diag = ref('')
 const saving = ref(false)
@@ -27,8 +28,8 @@ function fmtBytes(n:number){ if(n<1024) return n+' B'; if(n<1048576) return (n/1
 onMounted(() => { api.getDataInfo().then(d => dataInfo.value = d).catch(() => {}) })
 async function openDataDir() { if (dataInfo.value) { try { await api.revealPath(dataInfo.value.appDir) } catch(e:any) { saveErr.value = String(e?.message || e) } } }
 async function clearAll() {
-  if (!confirm('确定清除全部本机数据？\n\n将删除：所有项目/服务器/目标配置、部署与运行记录、本地版本包、部署日志、钥匙串中保存的服务器凭据。\n\n此操作不可恢复，请确认不再需要这些数据。')) return
-  if (!confirm('再次确认：真的要清除全部数据吗？')) return
+  if (!await ask.ask({ title: '清除全部本机数据？', message: '将删除：所有项目/服务器/目标配置、部署与运行记录、本地版本包、部署日志、钥匙串中保存的服务器凭据。\n\n此操作不可恢复，请确认不再需要这些数据。', danger: true, confirmText: '清除全部数据' })) return
+  if (!await ask.ask({ title: '再次确认', message: '真的要清除全部数据吗？此操作不可恢复。', danger: true, confirmText: '确认清除' })) return
   clearing.value = true; saveErr.value = ''
   try {
     await api.clearAllData()

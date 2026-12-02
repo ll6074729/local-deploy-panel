@@ -2,10 +2,11 @@
 import { ref, computed, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAppStore } from '../stores/app'
+import { useConfirmStore } from '../stores/confirm'
 import { api } from '../lib/api'
 import type { InferResult } from '../types'
 
-const store = useAppStore()
+const store = useAppStore(); const ask = useConfirmStore()
 const router = useRouter()
 const q = ref('')
 const creating = ref(false)
@@ -34,9 +35,8 @@ function lastRun(projectId: string) { return store.runs.find(r => r.projectId ==
 const deletingId = ref('')
 async function deleteProject(p: { id: string; name: string }) {
   const n = targetCount(p.id)
-  const msg = `确定删除项目「${p.name}」？\n\n将同时删除：${n} 个目标及其全部部署记录、本地版本包、运行日志。\n服务器与凭据不受影响。\n\n此操作不可恢复！`
-  if (!confirm(msg)) return
-  if (!confirm('再次确认：真的要删除该项目吗？')) return
+  if (!await ask.ask({ title: `删除项目「${p.name}」？`, message: `将同时删除：${n} 个目标及其全部部署记录、本地版本包、运行日志。\n服务器与凭据不受影响。\n此操作不可恢复！`, danger: true, confirmText: '删除' })) return
+  if (!await ask.ask({ title: '再次确认', message: '真的要删除该项目吗？此操作不可恢复。', danger: true, confirmText: '确认删除' })) return
   deletingId.value = p.id
   try {
     await api.deleteProject(p.id)

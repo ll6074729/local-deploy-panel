@@ -174,12 +174,7 @@ fn collect_sub_candidates(root: &str) -> Vec<Value> {
             if let Some(cj) = candidate_with_infer(root, &rel, &child_inf) { out.push(cj); }
             continue;
         }
-        // monorepo / multi 候选：登记自身（可用根命令构建）
-        if let Some(mut cj) = candidate_with_infer(root, &rel, &child_inf) {
-            cj["isWorkspace"] = json!(true);
-            out.push(cj);
-        }
-        // 仅 monorepo 才往里查一层
+        // 只登记独立项目；monorepo 根本身不登记，仅往里查一层
         if layout == "monorepo" {
             let children = child_inf.get("candidates").and_then(|v| v.as_array().cloned()).unwrap_or_default();
             for gc in children {
@@ -331,22 +326,18 @@ mod tests {
 
         let subs = collect_sub_candidates(dir.to_str().unwrap());
         let paths: Vec<String> = subs.iter().map(|s| s["path"].as_str().unwrap_or("").to_string()).collect();
-        // 3 个独立项目 + monorepo 根 + monorepo 内可部署子包（web-ele）
-        // internal/lint-configs（private 且无 build）应被跳过
-        assert_eq!(paths.len(), 5, "{paths:?}");
+        // 只登记独立项目：3 个顶层独立项目 + monorepo 内可部署子包（web-ele）
+        // monorepo 根本身不登记；internal/lint-configs（private 且无 build）跳过
+        assert_eq!(paths.len(), 4, "{paths:?}");
         assert!(paths.contains(&"backend-admin-api".to_string()), "{paths:?}");
         assert!(paths.contains(&"backend-xcx-api".to_string()), "{paths:?}");
         assert!(paths.contains(&"love-xcx".to_string()), "{paths:?}");
-        assert!(paths.contains(&"backend-admin".to_string()), "{paths:?}");
         assert!(paths.contains(&"backend-admin/packages/web-ele".to_string()), "{paths:?}");
+        assert!(!paths.contains(&"backend-admin".to_string()), "{paths:?}");
         assert!(!paths.contains(&"backend-admin/internal/lint-configs".to_string()), "{paths:?}");
         // vue 子包推断正确
         let web = subs.iter().find(|s| s["path"] == "backend-admin/packages/web-ele").unwrap();
         assert_eq!(web["stack"], "vue");
         assert_eq!(web["artifactPath"], "dist");
-        // monorepo 根可部署（有 build 脚本），且被标记为工作区
-        let root = subs.iter().find(|s| s["path"] == "backend-admin").unwrap();
-        assert_eq!(root["buildCmd"], "pnpm run build");
-        assert_eq!(root["isWorkspace"], true);
     }
 }
