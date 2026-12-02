@@ -7,10 +7,11 @@ import { Button } from '@/components/ui/button'
 import { ref, onMounted } from 'vue'
 import { useAppStore } from '../stores/app'
 import { useConfirmStore } from '../stores/confirm'
+import { useToastStore } from '../stores/toast'
 import { api } from '../lib/api'
 import type { Settings } from '../types'
 
-const store = useAppStore(); const ask = useConfirmStore()
+const store = useAppStore(); const ask = useConfirmStore(); const toast = useToastStore()
 const s = ref<Settings>({ ...store.settings })
 const diag = ref('')
 const saving = ref(false)
@@ -38,7 +39,7 @@ async function clearAll() {
     await api.clearAllData()
     await store.bootstrap()
     dataInfo.value = await api.getDataInfo()
-    alert('已清除全部本机数据。')
+    toast.push('success', '已清除全部本机数据')
   } catch (e:any) { saveErr.value = String(e?.message || e) }
   finally { clearing.value = false }
 }

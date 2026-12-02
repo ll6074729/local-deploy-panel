@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import { envTagMeta } from '@/lib/format'
-import { onMounted, onUnmounted, ref } from 'vue'
+import { useRunEvents } from './composables/useRunEvents'
+import { onMounted, ref } from 'vue'
 import { RouterView, RouterLink, useRoute } from 'vue-router'
 import { useAppStore } from './stores/app'
 import { useToastStore } from './stores/toast'
 import ToastHost from './components/ToastHost.vue'
 import ConfirmHost from './components/ConfirmHost.vue'
 import { Badge } from '@/components/ui/badge'
+import { Alert, AlertDescription } from '@/components/ui/alert'
 import { api } from './lib/api'
 import appIcon from '../icons/128x128.png'
 
@@ -35,16 +37,14 @@ async function checkUpdateOnce() {
   } catch { /* 无网络或仓库暂无版本时静默 */ }
 }
 
-let runUnlisten: (() => void) | null = null
+// 全局部署/回滚结果提示：无论当前在哪个页面都会弹出（useRunEvents 单例订阅）
+useRunEvents((e) => { void onRunEvent(e) })
+
 onMounted(() => {
   store.bootstrap()
-  // 全局部署/回滚结果提示：无论当前在哪个页面都会弹出。
-  api.onRunEvent(onRunEvent).then(un => { runUnlisten = un })
   // 启动时检查一次更新（GitHub Releases）
   setTimeout(checkUpdateOnce, 1500)
 })
-
-onUnmounted(() => { runUnlisten?.() })
 
 async function openRelease() {
   if (update.value) { try { await api.openUrl(update.value.releaseUrl) } catch { /* 忽略 */ } }
@@ -115,7 +115,7 @@ const nav = [
       </aside>
       <main class="main">
         <RouterView v-if="store.ready || !store.loading" />
-        <div v-else class="body"><div class="notice"><span class="notice__icon">…</span><div>正在加载本地数据…</div></div></div>
+        <div v-else class="body"><Alert><AlertDescription>正在加载本地数据…</AlertDescription></Alert></div>
       </main>
     </div>
     <ToastHost />

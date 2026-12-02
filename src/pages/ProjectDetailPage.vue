@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { envTagMeta } from '@/lib/format'
+import { mergeBuildConfig } from '../lib/buildConfig'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -40,7 +41,7 @@ const bf = computed(() => (hasSubs.value ? selectedSub.value?.buildConfig : proj
 const serverOptions = computed(() => store.servers)
 const serverName = (sid: string) => store.serverById[sid]?.name || sid
 
-const envLabel = (t?: string) => !t ? '测试' : t === 'prod' ? '生产' : t === 'preview' ? '预览' : t === 'test' ? '测试' : t
+const envLabel = (t?: string) => envTagMeta(t).label
 const envVariant = (t?: string) => envTagMeta(t).variant
 
 const buildOptions = ref<BuildOption[]>([])
@@ -285,24 +286,19 @@ async function saveCurrent() {
   finally { saving.value = false }
 }
 
-const inheritedBuild = computed(() => {
-  const p = project.value
-  return {
-    runInstall: p?.buildConfig?.runInstall !== false,
-    installCmd: p?.buildConfig?.installCmd?.trim() || '',
-    buildCmd: p?.buildConfig?.buildCmd?.trim() || '',
-    artifactPath: p?.buildConfig?.artifactPath?.trim() || '',
-  }
-})
+const inheritedBuild = computed(() => mergeBuildConfig(project.value))
 
 const editingEffective = computed(() => {
   const tb = editBuild.value
+  const tgt = editingTarget.value as Target | null
+  const merged = mergeBuildConfig(project.value, selectedSub.value, tgt)
+  // 抽屉中的"编辑中"值优先于已保存值（用户正在编辑的就是最新意图）
   const mode = tb.installMode || 'inherit'
   return {
-    runInstall: mode === 'run' ? true : mode === 'skip' ? false : inheritedBuild.value.runInstall,
-    installCmd: tb.installCmd?.trim() || inheritedBuild.value.installCmd,
-    buildCmd: tb.buildCmd?.trim() || inheritedBuild.value.buildCmd,
-    artifactPath: tb.artifactPath?.trim() || inheritedBuild.value.artifactPath,
+    runInstall: mode === 'run' ? true : mode === 'skip' ? false : merged.runInstall,
+    installCmd: (tb.installCmd ?? '').trim() || merged.installCmd,
+    buildCmd: (tb.buildCmd ?? '').trim() || merged.buildCmd,
+    artifactPath: (tb.artifactPath ?? '').trim() || merged.artifactPath,
   }
 })
 

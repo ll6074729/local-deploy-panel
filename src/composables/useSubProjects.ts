@@ -1,4 +1,5 @@
 import { computed, ref } from 'vue'
+import { useTask } from './useTask'
 import { api } from '../lib/api'
 import { joinRel } from '../lib/format'
 import { useAppStore } from '../stores/app'
@@ -43,28 +44,27 @@ export function useSubProjects(projectId: () => string, rootPath: () => string) 
     }
   }
 
-  const syncing = ref(false)
+  const syncTask = useTask()
+  const syncing = syncTask.busy
   async function syncSubProjects() {
     if (!await ask.ask({
       title: '重新扫描子项目？',
       message: '将把子项目列表与磁盘实际状态对齐：\n· 独立项目会登记/更新\n· 已不存在的子项目会被移除（含其目标与记录）',
       danger: true, confirmText: '重新扫描',
     })) return
-    syncing.value = true
-    try {
+    await syncTask.run(async () => {
       subProjects.value = await api.syncSubProjects(projectId())
       if (subProjects.value.length && !subProjects.value.some(s => s.id === selectedSubId.value)) {
         selectedSubId.value = subProjects.value[0].id
       }
       await store.refreshProjects()
       toast.push('success', '子项目已同步', `共 ${subProjects.value.length} 个`)
-    } catch (e) {
-      toast.push('error', '扫描失败', e instanceof Error ? e.message : String(e))
-    } finally { syncing.value = false }
+    }, { toast: e => toast.push('error', '扫描失败', e.message) })
   }
 
   /** 展开工作区子项目为其内部子包 */
-  const expanding = ref(false)
+  const expandTask = useTask()
+  const expanding = expandTask.busy
   async function expandSub(id: string) {
     const sub = subProjects.value.find(s => s.id === id)
     if (!sub) return
@@ -73,23 +73,20 @@ export function useSubProjects(projectId: () => string, rootPath: () => string) 
       message: `将把「${sub.name}」展开为其内部子包（第一层），并删除它自身的配置项。\n继续？`,
       danger: true, confirmText: '展开',
     })) return
-    expanding.value = true
-    try {
+    await expandTask.run(async () => {
       subProjects.value = await api.expandSubProject(id)
       selectedSubId.value = subProjects.value[0]?.id || ''
       await store.refreshTargets(); await store.refreshRuns(); await store.refreshReleases()
       toast.push('success', '已展开子包', `共 ${subProjects.value.length} 个子项目`)
-    } catch (e) {
-      toast.push('error', '展开失败', e instanceof Error ? e.message : String(e))
-    } finally { expanding.value = false }
+    }, { toast: e => toast.push('error', '展开失败', e.message) })
   }
 
-  const adding = ref(false)
+  const addTask = useTask()
+  const adding = addTask.busy
   async function addSubByPath(rel: string) {
     const path = rel.trim().replace(/^\/+|\/+$/g, '')
     if (!path) return
-    adding.value = true
-    try {
+    await addTask.run(async () => {
       const full = joinRel(rootPath(), path)
       const inf = await api.inferProject(full)
       await api.saveSubProject({
@@ -105,11 +102,10 @@ export function useSubProjects(projectId: () => string, rootPath: () => string) 
       })
       await loadSubs()
       toast.push('success', '子项目已添加', path)
-    } catch (e) {
-      toast.push('error', '添加失败', e instanceof Error ? e.message : String(e))
-    } finally { adding.value = false }
+    }, { toast: e => toast.push('error', '添加失败', e.message) })
   }
 
+  const removeTask = useTask()
   async function removeSub(id: string) {
     const sub = subProjects.value.find(s => s.id === id)
     if (!await ask.ask({
@@ -117,15 +113,13 @@ export function useSubProjects(projectId: () => string, rootPath: () => string) 
       message: `将删除「${sub?.name || id}」及其名下的目标、版本包与运行记录。\n服务器不受影响。\n此操作不可恢复！`,
       danger: true, confirmText: '删除', doubleConfirm: true, subject: '子项目',
     })) return
-    try {
+    await removeTask.run(async () => {
       await api.deleteSubProject(id)
       if (selectedSubId.value === id) selectedSubId.value = ''
       await loadSubs()
       await store.refreshAfterCascadeDelete()
       toast.push('info', '子项目已删除')
-    } catch (e) {
-      toast.push('error', '删除失败', e instanceof Error ? e.message : String(e))
-    }
+    }, { toast: e => toast.push('error', '删除失败', e.message) })
   }
 
   async function saveSub(sub: SubProject): Promise<SubProject> {

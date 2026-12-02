@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { fmtMs, envTagMeta, runStatusMeta } from '@/lib/format'
+import { useRunEventsFor } from '../composables/useRunEvents'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
-import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAppStore } from '../stores/app'
 import { useToastStore } from '../stores/toast'
@@ -15,7 +16,6 @@ const runId = computed(() => route.params.id as string)
 const run = ref<DeployRun | null>(null)
 const logs = ref<LdpEvent[]>([])
 const detailOpen = ref(false)
-let unlisten: (() => void) | null = null
 
 const stepOrder: StepKey[] = ['precheck','build','pack','backup','upload','switch','postAction','done']
 const stepLabels: Record<StepKey,string> = { precheck:'环境预检', build:'构建', pack:'打包', backup:'远端备份', upload:'上传', switch:'切换', postAction:'后置命令', done:'完成' }
@@ -89,20 +89,19 @@ async function preloadLogs() {
 
 onMounted(async () => {
   try { await store.bootstrap() } catch { /* 单项失败已在 store 内兜底 */ }
-  unlisten = await api.onRunEvent((e) => {
-    if (e.runId !== runId.value) return
+  // 页面级订阅：只处理日志/step；result/error 的数据刷新由全局 handler 负责
+  useRunEventsFor(() => runId.value, (e) => {
     if (e.type === 'log') { logs.value.push(e); if (logs.value.length > 2000) logs.value.shift() }
     if (e.type === 'step' && run.value && e.step) {
       run.value.steps = { ...run.value.steps, [e.step]: { status: e.status as StepStatus, elapsedMs: e.elapsedMs, message: e.message } }
       run.value.currentStep = e.step
       if (e.status === 'running') run.value.status = 'RUNNING' as any
     }
-    if (e.type === 'result' || e.type === 'error') { load(); store.refreshRuns(); store.refreshReleases(); store.refreshTargets() }
+    if (e.type === 'result' || e.type === 'error') { load() }
   })
   await load()
   await preloadLogs()
 })
-onUnmounted(() => { unlisten?.() })
 watch(runId, async () => { logs.value = []; await load(); await preloadLogs() })
 </script>
 
