@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { Alert, AlertDescription } from '@/components/ui/alert'
+import { Badge } from '@/components/ui/badge'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Button } from '@/components/ui/button'
 import { computed, ref } from 'vue'
@@ -15,7 +18,7 @@ const selected = ref<string[]>([])
 const confirmRollback = ref<{ releaseId:string; targetId:string }|null>(null)
 
 const envLabel = (t?: string) => !t ? '测试' : t === 'prod' ? '生产' : t === 'preview' ? '预览' : t === 'test' ? '测试' : t
-const envBadge = (t?: string) => t === 'prod' ? 'badge--warning' : t === 'preview' ? 'badge--info' : t === 'test' ? 'badge--success' : ''
+const envVariant = (t?: string) => t === 'prod' ? 'warning' : t === 'preview' ? 'info' : t === 'test' ? 'success' : 'secondary'
 const envOptions = computed(() => {
   const seen: string[] = []
   for (const t of store.targets) {
@@ -68,13 +71,13 @@ async function deleteSelected() {
 <template>
   <div>
     <div class="toolbar">
-      <div class="toolbar__title">版本管理 <span class="badge">{{ store.releases.length }}</span></div>
+      <div class="toolbar__title">版本管理 <Badge>{{ store.releases.length }}</Badge></div>
       <div class="row row--gap">
         <Button variant="destructive" size='sm' :disabled="actionBusy || !selected.length" @click="deleteSelected">删除所选</Button>
       </div>
     </div>
     <div class="body">
-      <div v-if="actionErr" class="notice notice--danger" style="margin-bottom:var(--s-4)"><span class="notice__icon">!</span><div>{{ actionErr }}</div></div>
+      <Alert v-if="actionErr" variant="destructive" class="mb-4"><AlertDescription>{{ actionErr }}</AlertDescription></Alert>
       <div class="stat-grid">
         <div class="stat-card"><div class="stat__label">版本库占用</div><div class="stat-card__v"><span class="stat__value">{{ fmtBytes(totalBytes) }}</span></div></div>
         <div class="stat-card"><div class="stat__label">本地版本数</div><div class="stat-card__v"><span class="stat__value">{{ store.releases.length }}</span><span class="stat__unit">个</span></div></div>
@@ -110,29 +113,29 @@ async function deleteSelected() {
           </div>
         </div>
         <div style="overflow:auto">
-          <table class="table">
-            <thead><tr><th style="width:36px"></th><th>版本 · 线上状态</th><th>项目 / 目标</th><th class="col-r">大小</th><th>状态</th><th class="col-r">时间</th><th style="width:160px"></th></tr></thead>
-            <tbody>
-              <tr v-for="r in rows" :key="r.id">
-                <td><Checkbox :model-value="selected.includes(r.id)" @update:model-value="selected.includes(r.id) ? selected = selected.filter(x => x !== r.id) : selected.push(r.id)" /></td>
-                <td class="cell-strong">
+          <Table>
+            <TableHeader><TableRow><TableHead style="width:36px"></TableHead><TableHead>版本 · 线上状态</TableHead><TableHead>项目 / 目标</TableHead><TableHead class="col-r">大小</TableHead><TableHead>状态</TableHead><TableHead class="col-r">时间</TableHead><TableHead style="width:160px"></TableHead></TableRow></TableHeader>
+            <TableBody>
+              <TableRow v-for="r in rows" :key="r.id">
+                <TableCell><Checkbox :model-value="selected.includes(r.id)" @update:model-value="selected.includes(r.id) ? selected = selected.filter(x => x !== r.id) : selected.push(r.id)" /></TableCell>
+                <TableCell class="cell-strong">
                   <div class="mono" style="font-size:var(--t-sm)">{{ r.version }}</div>
                   <div class="ver-live" :class="isCurrent(r)?'':'ver-live--off'" style="margin-top:3px">{{ isCurrent(r)?'当前线上':'已被替换' }}</div>
-                </td>
-                <td>
-                  <div>{{ pName(r.projectId) }} <span class="faint">/</span> {{ tName(r.targetId) }} <span class="badge" style="margin-left:4px" :class="envBadge(store.targetById[r.targetId]?.envTag)">{{ envLabel(store.targetById[r.targetId]?.envTag) }}</span></div>
+                </TableCell>
+                <TableCell>
+                  <div>{{ pName(r.projectId) }} <span class="faint">/</span> {{ tName(r.targetId) }} <Badge :variant="envVariant(store.targetById[r.targetId]?.envTag)" style="margin-left:4px">{{ envLabel(store.targetById[r.targetId]?.envTag) }}</Badge></div>
                   <div class="mono ver-path" :title="r.artifactPath">{{ r.artifactPath }}</div>
-                </td>
-                <td class="col-r mono num" style="font-size:var(--t-sm)">{{ fmtBytes(r.sizeBytes) }}</td>
-                <td><span class="badge" :class="r.status==='AVAILABLE'?'badge--success':r.status==='MISSING'?'badge--danger':''">{{ r.status }}</span> <span class="badge" :class="(r.location||'local')==='remote'?'badge--info':''">{{ (r.location||'local')==='remote'?'线上':'本地' }}</span></td>
-                <td class="col-r mono num" style="font-size:var(--t-sm)">{{ fmtTime(r.createdAt) }}</td>
-                <td class="col-r">
+                </TableCell>
+                <TableCell class="col-r mono num" style="font-size:var(--t-sm)">{{ fmtBytes(r.sizeBytes) }}</TableCell>
+                <TableCell><Badge :variant="r.status==='AVAILABLE' ? 'success' : r.status==='MISSING' ? 'destructive' : 'secondary'">{{ r.status }}</Badge> <Badge :variant="(r.location||'local')==='remote' ? 'info' : 'secondary'">{{ (r.location||'local')==='remote'?'线上':'本地' }}</Badge></TableCell>
+                <TableCell class="col-r mono num" style="font-size:var(--t-sm)">{{ fmtTime(r.createdAt) }}</TableCell>
+                <TableCell class="col-r">
                   <Button variant="ghost" size='sm' :disabled="isCurrent(r) || r.status!=='AVAILABLE'" @click="confirmRollback={releaseId:r.id,targetId:r.targetId}">{{ isCurrent(r)?'已在线':'回滚到此处' }}</Button>
-                </td>
-              </tr>
-              <tr v-if="!rows.length"><td colspan="7"><div class="empty" style="padding:var(--s-6)"><div class="empty__title">暂无版本</div><div class="empty__desc">成功部署后，产物会自动存入本地版本库。</div></div></td></tr>
-            </tbody>
-          </table>
+                </TableCell>
+              </TableRow>
+              <TableRow v-if="!rows.length"><TableCell colspan="7"><div class="empty" style="padding:var(--s-6)"><div class="empty__title">暂无版本</div><div class="empty__desc">成功部署后，产物会自动存入本地版本库。</div></div></TableCell></TableRow>
+            </TableBody>
+          </Table>
         </div>
       </div>
     </div>

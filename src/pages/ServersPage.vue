@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { Alert, AlertDescription } from '@/components/ui/alert'
+import { Badge } from '@/components/ui/badge'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
@@ -59,11 +61,11 @@ async function test(s: Server) {
 <template>
   <div>
     <div class="toolbar">
-      <div class="toolbar__title">服务器 <span class="badge">{{ store.servers.length }}</span></div>
+      <div class="toolbar__title">服务器 <Badge>{{ store.servers.length }}</Badge></div>
       <div class="row row--gap"><Button size='sm' @click="open()">+ 添加服务器</Button></div>
     </div>
     <div class="body">
-      <div v-if="pageErr" class="notice notice--danger" style="margin-bottom:var(--s-4)"><span class="notice__icon">!</span><div>{{ pageErr }}</div></div>
+      <Alert v-if="pageErr" variant="destructive" class="mb-4"><AlertDescription>{{ pageErr }}</AlertDescription></Alert>
       <div class="srv-topbar" style="margin-bottom:var(--s-5)">
         <div>地址和凭证只配一次。之后给任何项目添加目标，只需选服务器 + 填目录。</div>
         <span style="margin-left:auto;white-space:nowrap">凭证存系统钥匙串，不写入数据库</span>
@@ -76,7 +78,7 @@ async function test(s: Server) {
           <div class="srv__main">
             <div class="srv__id">
               <span class="srv__name">{{ s.name }}</span>
-              <span class="badge" :class="s.lastTestOk ? 'badge--success badge--dot' : ''">{{ s.lastTestOk ? '已连接' : '未验证' }}</span>
+              <Badge :variant="s.lastTestOk ? 'success' : 'outline'">{{ s.lastTestOk ? '已连接' : '未验证' }}</Badge>
               <span class="srv__host" style="margin-left:auto">{{ s.host }}:{{ s.port }}</span>
             </div>
             <div class="srv__meta">
@@ -100,7 +102,7 @@ async function test(s: Server) {
       <div class="drawer">
         <div class="drawer__head"><div><div class="drawer__title">{{ form.id ? '编辑服务器' : '添加服务器' }}</div><div class="hint">凭据只存系统钥匙串，数据库只保存引用。</div></div><Button variant="ghost" size='icon-sm' @click="show=false">✕</Button></div>
         <div class="drawer__body" style="display:flex;flex-direction:column;gap:var(--s-4)">
-          <div v-if="saveErr" class="notice notice--danger"><span class="notice__icon">!</span><div>{{ saveErr }}</div></div>
+          <Alert v-if="saveErr" variant="destructive"><AlertDescription>{{ saveErr }}</AlertDescription></Alert>
           <label class="field"><span class="label">名称</span><Input v-model="form.name" placeholder="生产机 A" /></label>
           <div class="field-row">
             <label class="field"><span class="label">地址</span><Input class="mono" v-model="form.host" placeholder="10.0.0.1" /></label>

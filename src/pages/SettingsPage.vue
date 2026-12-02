@@ -1,10 +1,11 @@
 <script setup lang="ts">
+import { Switch } from '@/components/ui/switch'
+import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 import { ref, onMounted } from 'vue'
 import { useAppStore } from '../stores/app'
 import { useConfirmStore } from '../stores/confirm'
-import { Checkbox } from '@/components/ui/checkbox'
 import { api } from '../lib/api'
 import type { Settings } from '../types'
 
@@ -88,7 +89,7 @@ onMounted(async () => { api.checkUpdate().then(i => upd.value = i).catch(() => {
       <div style="display:flex;flex-direction:column;gap:var(--s-4);max-width:720px">
         <div class="card"><div class="card__head"><div class="card__title">版本保留</div></div><div class="card__body" style="padding-top:var(--s-2);padding-bottom:var(--s-2)">
           <div class="set-row"><div><div class="set-row__t">每个项目保留版本数</div><div class="set-row__d">超出后按时间删除最旧版本。</div></div><div class="row row--gap"><Input class="mono" v-model.number="s.keepReleases" style="width:72px;text-align:center" type="number" min="1" max="50" /><span class="faint">个</span></div></div>
-          <div class="set-row"><div><div class="set-row__t">自动清理</div><div class="set-row__d">关闭后仅提示超出，不自动删除。</div></div><Checkbox v-model="s.autoCleanup" /></div>
+          <div class="set-row"><div><div class="set-row__t">自动清理</div><div class="set-row__d">关闭后仅提示超出，不自动删除。</div></div><Switch v-model="s.autoCleanup" /></div>
           <div class="set-row"><div><div class="set-row__t">磁盘占用提醒阈值</div><div class="set-row__d">版本库超过此值时提示清理。</div></div><div class="row row--gap"><Input class="mono" v-model.number="s.diskThresholdGb" style="width:72px;text-align:center" type="number" min="1" /><span class="faint">GB</span></div></div>
           <div class="set-row"><div><div class="set-row__t">版本库位置</div><div class="set-row__d mono" style="font-size:var(--t-xs)">{{ s.releaseDir }}</div></div></div>
         </div></div>
@@ -126,7 +127,7 @@ onMounted(async () => { api.checkUpdate().then(i => upd.value = i).catch(() => {
           </div>
         </div>
         <div class="card"><div class="card__head"><div class="card__title">诊断信息</div><Button variant="secondary" size='sm' @click="copyDiag">复制</Button></div><div class="card__body"><pre class="cmd-block" style="white-space:pre-wrap;margin:0;padding:var(--s-4);font-size:var(--t-xs)">{{ diag }}</pre></div></div>
-        <div class="notice notice--accent"><span class="notice__icon">i</span><div>本工具不上传任何项目信息、路径、凭据或日志。全部数据保存在本机。</div></div>
+        <Alert><AlertDescription>本工具不上传任何项目信息、路径、凭据或日志。全部数据保存在本机。</AlertDescription></Alert>
       </div>
     </div></div>
   </div>

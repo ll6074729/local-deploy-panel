@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { Alert, AlertDescription } from '@/components/ui/alert'
+import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 import { ref, computed, watch } from 'vue'
@@ -110,7 +112,7 @@ async function createProject() {
 <template>
   <div>
     <div class="toolbar">
-      <div class="toolbar__title">项目 <span class="badge">{{ store.projects.length }}</span></div>
+      <div class="toolbar__title">项目 <Badge>{{ store.projects.length }}</Badge></div>
       <div class="row row--gap">
         <div class="search"><span style="color:var(--text-disabled)">⌕</span><input v-model="q" placeholder="搜索项目名或路径" /></div>
         <Button size='sm' @click="openCreate">+ 新建项目</Button>
@@ -130,7 +132,7 @@ async function createProject() {
         <div class="dialog" style="max-width:560px">
           <div class="dialog__head"><div><div class="dialog__title">新建项目</div><div class="faint" style="font-size:var(--t-xs);margin-top:4px">选择根目录后自动识别技术栈和构建命令。</div></div><Button variant="ghost" size='icon-sm' @click="creating=false">✕</Button></div>
           <div class="dialog__body">
-            <div v-if="createErr" class="notice notice--danger" style="margin-bottom:var(--s-4)"><span class="notice__icon">!</span><div>{{ createErr }}</div></div>
+            <Alert v-if="createErr" variant="destructive" class="mb-4"><AlertDescription>{{ createErr }}</AlertDescription></Alert>
             <label class="field"><span class="label">项目名称（可选）</span><Input v-model="form.name" placeholder="留空则用目录名" /></label>
             <label class="field" style="margin-top:var(--s-4)"><span class="label">项目根目录</span>
               <div class="row row--gap">

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -49,12 +50,12 @@ const envInfo = computed(() => {
 })
 
 function fmtMs(ms?: number) { if(ms==null) return ''; const s=ms/1000; return s<60?`${s.toFixed(1)}s`:`${Math.floor(s/60)}m ${Math.round(s%60)}s` }
-function statusBadge() {
+function statusVariant() {
   const s = run.value?.status
-  if (s==='SUCCESS') return { t: run.value?.type==='rollback'?'已回滚':'已成功', c:'badge--success' }
-  if (s==='FAILED') return { t:'已失败', c:'badge--danger' }
-  if (s==='ABORTED') return { t:'已中止', c:'badge--warning' }
-  return { t:'进行中', c:'badge--accent' }
+  if (s === 'SUCCESS') return { t: run.value?.type === 'rollback' ? '已回滚' : '已成功', variant: 'success' as const }
+  if (s === 'FAILED') return { t: '已失败', variant: 'destructive' as const }
+  if (s === 'ABORTED') return { t: '已中止', variant: 'warning' as const }
+  return { t: '进行中', variant: 'accent' as const }
 }
 
 const actionErr = ref('')
@@ -122,7 +123,7 @@ watch(runId, async () => { logs.value = []; await load(); await preloadLogs() })
           <span>{{ run.type==='rollback' ? '回滚' : '部署' }} · {{ project?.name || run.projectId }} <span class="faint">→</span> {{ target?.name || run.targetId }}</span>
           <span class="env" :class="envInfo.cls">{{ envInfo.label }}</span>
           <span v-if="run.type==='rollback'" class="optag optag--rollback">回滚</span>
-          <span class="badge" :class="statusBadge().c + ' badge--dot'">{{ statusBadge().t }}</span>
+          <Badge :variant="statusVariant().variant" dot>{{ statusVariant().t }}</Badge>
         </div>
         <div class="run__sub">
           <span>项目：{{ project?.name || run.projectId }}</span>
@@ -170,7 +171,7 @@ watch(runId, async () => { logs.value = []; await load(); await preloadLogs() })
     </div>
 
     <div class="run__body">
-      <div v-if="actionErr" class="notice notice--danger"><span class="notice__icon">!</span><div>{{ actionErr }}</div></div>
+      <Alert v-if="actionErr" variant="destructive"><AlertDescription>{{ actionErr }}</AlertDescription></Alert>
       <div class="log grow" style="min-height:0">
         <div class="log__bar"><div class="row row--gap"><span>技术日志</span><span class="faint" style="font-size:var(--t-2xs)">实时事件流</span></div><span class="faint">{{ logs.length }} 行</span></div>
         <div class="log__body">
@@ -190,13 +191,13 @@ watch(runId, async () => { logs.value = []; await load(); await preloadLogs() })
     </div>
   </div>
   <div v-else-if="actionErr" class="body">
-    <div class="notice notice--danger"><span class="notice__icon">!</span><div>{{ actionErr }}</div></div>
+    <Alert variant="destructive"><AlertDescription>{{ actionErr }}</AlertDescription></Alert>
     <div class="row row--gap" style="margin-top:var(--s-4)">
       <Button size='default' @click="load">重试</Button>
       <Button variant="secondary" size='default' @click="router.push('/projects')">返回项目</Button>
     </div>
   </div>
-  <div v-else class="body"><div class="notice"><span class="notice__icon">…</span><div>加载运行记录…</div></div></div>
+  <div v-else class="body"><Alert><AlertDescription>加载运行记录…</AlertDescription></Alert></div>
 </template>
 
 <style scoped>

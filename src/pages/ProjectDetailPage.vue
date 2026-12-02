@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { Alert, AlertDescription } from '@/components/ui/alert'
+import { Badge } from '@/components/ui/badge'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Input } from '@/components/ui/input'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -40,7 +43,7 @@ const serverOptions = computed(() => store.servers)
 const serverName = (sid: string) => store.serverById[sid]?.name || sid
 
 const envLabel = (t?: string) => !t ? '测试' : t === 'prod' ? '生产' : t === 'preview' ? '预览' : t === 'test' ? '测试' : t
-const envBadge = (t?: string) => t === 'prod' ? 'badge--warning' : t === 'preview' ? 'badge--info' : t === 'test' ? 'badge--success' : ''
+const envVariant = (t?: string) => t === 'prod' ? 'warning' : t === 'preview' ? 'info' : t === 'test' ? 'success' : 'secondary'
 
 const buildOptions = ref<BuildOption[]>([])
 const loadingBuildOptions = ref(false)
@@ -600,6 +603,12 @@ async function openRecords(t: Target) {
 const recordsTab = ref<'runs' | 'files'>('runs')
 const recordsRows = computed(() => recordsTab.value === 'runs' ? recordsRuns.value : recordsReleases.value)
 
+function runVariant(s?: string) {
+  if (s === 'SUCCESS') return 'success' as const
+  if (s === 'FAILED') return 'destructive' as const
+  if (s === 'ABORTED') return 'warning' as const
+  return 'accent' as const
+}
 function runStatus(s?: string) {
   if (s === 'SUCCESS') return { t: '成功', c: 'badge--success' }
   if (s === 'FAILED') return { t: '失败', c: 'badge--danger' }
@@ -682,8 +691,8 @@ function removePostCmd(i: number) {
 
     <div class="body detail">
       <div class="detail__col">
-        <div v-if="loadErr" class="notice notice--danger"><span class="notice__icon">!</span><div>{{ loadErr }}</div></div>
-        <div v-if="saveErr" class="notice notice--danger"><span class="notice__icon">!</span><div>{{ saveErr }}</div></div>
+        <Alert v-if="loadErr" variant="destructive"><AlertDescription>{{ loadErr }}</AlertDescription></Alert>
+        <Alert v-if="saveErr" variant="destructive"><AlertDescription>{{ saveErr }}</AlertDescription></Alert>
         <div class="card">
           <div class="card__head">
             <div class="card__title">
@@ -779,18 +788,18 @@ function removePostCmd(i: number) {
                 </label>
               </template>
             </div>
-            <div v-if="infer?.warnings?.length" class="notice notice--warn"><span class="notice__icon">!</span><div><div v-for="w in infer.warnings" :key="w">{{ w }}</div></div></div>
+            <Alert v-if="infer?.warnings?.length"><AlertDescription><div v-for="w in infer.warnings" :key="w">{{ w }}</div></AlertDescription></Alert>
             <div v-if="preview" class="cmd-block"><div v-for="(c,i) in preview" :key="i" class="cmd-block__row"><span class="cmd-block__cwd">{{ i+1 }}</span><span class="cmd-block__cmd grow">{{ c }}</span></div></div>
           </div>
         </div>
 
         <div class="card">
-          <div class="card__head"><div class="card__title">目标{{ hasSubs && selectedSub ? ` · ${selectedSub.name}` : '' }} <span class="badge">{{ targetsInView.length }}</span></div><Button variant="secondary" size='sm' @click="openTarget()">+ 添加目标</Button></div>
+          <div class="card__head"><div class="card__title">目标{{ hasSubs && selectedSub ? ` · ${selectedSub.name}` : '' }} <Badge>{{ targetsInView.length }}</Badge></div><Button variant="secondary" size='sm' @click="openTarget()">+ 添加目标</Button></div>
           <div class="card__body" style="display:flex;flex-direction:column;gap:var(--s-2)">
             <div v-if="!targetsInView.length" class="empty" style="padding:var(--s-6)"><div class="empty__title">还没有目标</div><div class="empty__desc">先在「服务器」页配好主机，再在这里只填目录。</div></div>
             <div v-for="t in targetsInView" :key="t.id" class="target">
               <div class="target__main">
-                <div class="target__name">{{ t.name }} <span class="badge" :class="envBadge(t.envTag)">{{ envLabel(t.envTag) }}</span></div>
+                <div class="target__name">{{ t.name }} <Badge :variant="envVariant(t.envTag)">{{ envLabel(t.envTag) }}</Badge></div>
                 <div class="target__addr">{{ serverName(t.serverId) }} · <span class="mono">{{ t.remoteDir }}</span> · {{ t.deployMode==='versioned'?'版本目录':'覆盖' }}</div>
                 <div v-if="t.buildConfig?.buildCmd || t.buildConfig?.artifactPath" class="target__addr">
                   构建：<span class="mono">{{ t.buildConfig?.buildCmd || '继承项目' }}</span>
@@ -836,7 +845,7 @@ function removePostCmd(i: number) {
           <Button variant="ghost" size='icon-sm' @click="showTargetDrawer=false">✕</Button>
         </div>
         <div class="drawer__body" style="display:flex;flex-direction:column;gap:var(--s-4)">
-          <div v-if="targetErr" class="notice notice--danger"><span class="notice__icon">!</span><div>{{ targetErr }}</div></div>
+          <Alert v-if="targetErr" variant="destructive"><AlertDescription>{{ targetErr }}</AlertDescription></Alert>
           <label class="field"><span class="label">服务器</span>
             <Select v-model="editingTarget.serverId">
   <SelectTrigger class="w-full"><SelectValue placeholder="选择服务器" /></SelectTrigger>
@@ -876,7 +885,7 @@ function removePostCmd(i: number) {
             </label>
           </div>
           <div class="hint">部署方式：产物直接解压到你填写的目标目录，不生成 releases / current 等额外目录；版本备份存到上面选择的本地版本库或线上目录。</div>
-          <div v-if="editingTarget.envTag==='prod'" class="notice notice--warn"><span class="notice__icon">!</span><div>生产目标部署前会要求二次确认，并显示目标、目录和将执行的构建配置与后置命令。</div></div>
+          <Alert v-if="editingTarget.envTag==='prod'"><AlertDescription>生产目标部署前会要求二次确认，并显示目标、目录和将执行的构建配置与后置命令。</AlertDescription></Alert>
 
           <div class="build-override">
             <div class="row row--between">
@@ -934,7 +943,7 @@ function removePostCmd(i: number) {
       <DialogContent class="max-w-[760px] max-h-[80vh] flex flex-col gap-2 p-5">
         <DialogHeader>
           <DialogTitle class="flex items-center justify-between">
-            <span>记录 · {{ recordsTarget?.name }} <span class="badge" :class="envBadge(recordsTarget?.envTag)">{{ envLabel(recordsTarget?.envTag) }}</span></span>
+            <span>记录 · {{ recordsTarget?.name }} <Badge :variant="envVariant(recordsTarget?.envTag)">{{ envLabel(recordsTarget?.envTag) }}</Badge></span>
             <span class="row row--gap">
               <Button :variant="recordsTab==='runs' ? 'default' : 'secondary'" size='sm' @click="recordsTab='runs'">部署记录 {{ recordsRuns.length }}</Button>
               <Button :variant="recordsTab==='files' ? 'default' : 'secondary'" size='sm' @click="recordsTab='files'">本地版本包 {{ recordsReleases.length }}</Button>
@@ -943,50 +952,50 @@ function removePostCmd(i: number) {
           <DialogDescription><span class="mono">{{ serverName(recordsTarget?.serverId || '') }} · {{ recordsTarget?.remoteDir }}</span></DialogDescription>
         </DialogHeader>
         <div style="overflow:auto;padding-bottom:var(--s-5)">
-          <div v-if="recordsErr" class="notice notice--danger"><span class="notice__icon">!</span><div>{{ recordsErr }}</div></div>
+          <Alert v-if="recordsErr" variant="destructive"><AlertDescription>{{ recordsErr }}</AlertDescription></Alert>
           <div v-if="recordsLoading" class="faint" style="padding:var(--s-4)">加载中…</div>
           <div v-else-if="!recordsRows.length" class="empty" style="padding:var(--s-6)">
             <div class="empty__title">{{ recordsTab==='runs' ? '还没有部署记录' : '还没有本地版本包' }}</div>
             <div class="empty__desc">{{ recordsTab==='runs' ? '首次部署后会在这里看到每次部署/回滚的记录。' : '部署成功后，打包文件会按 日期/项目/环境 存入本地。' }}</div>
           </div>
 
-          <table v-else-if="recordsTab==='runs'" class="table">
-            <thead><tr><th>时间</th><th>类型</th><th>状态</th><th>版本</th><th>说明</th><th></th></tr></thead>
-            <tbody>
-              <tr v-for="r in recordsRuns" :key="r.id">
-                <td class="mono" style="font-size:var(--t-sm)">{{ fmtTime(r.startedAt) }}</td>
-                <td><span class="badge" :class="r.type==='rollback'?'badge--warning':''">{{ r.type==='rollback'?'回滚':'部署' }}</span></td>
-                <td><span class="badge" :class="runStatus(r.status).c">{{ runStatus(r.status).t }}</span></td>
-                <td class="mono" style="font-size:var(--t-sm)">{{ store.releaseById[r.toReleaseId || r.releaseId || '']?.version || '-' }}</td>
-                <td style="max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" :title="r.errorMessage || ''">{{ r.errorMessage || (r.steps?.done?.status==='success' ? '部署完成' : '-') }}</td>
-                <td class="col-r" style="white-space:nowrap">
+          <Table>
+            <TableHeader><TableRow><TableHead>时间</TableHead><TableHead>类型</TableHead><TableHead>状态</TableHead><TableHead>版本</TableHead><TableHead>说明</TableHead><TableHead></TableHead></TableRow></TableHeader>
+            <TableBody>
+              <TableRow v-for="r in recordsRuns" :key="r.id">
+                <TableCell class="mono" style="font-size:var(--t-sm)">{{ fmtTime(r.startedAt) }}</TableCell>
+                <TableCell><Badge :variant="r.type==='rollback' ? 'warning' : 'secondary'">{{ r.type==='rollback'?'回滚':'部署' }}</Badge></TableCell>
+                <TableCell><Badge :variant="runVariant(r.status)">{{ runStatus(r.status).t }}</Badge></TableCell>
+                <TableCell class="mono" style="font-size:var(--t-sm)">{{ store.releaseById[r.toReleaseId || r.releaseId || '']?.version || '-' }}</TableCell>
+                <TableCell style="max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" :title="r.errorMessage || ''">{{ r.errorMessage || (r.steps?.done?.status==='success' ? '部署完成' : '-') }}</TableCell>
+                <TableCell class="col-r" style="white-space:nowrap">
                   <Button variant="ghost" size='sm' @click="goRun(r.id)">查看</Button>
                   <Button variant="ghost" size='sm' @click="removeRunLog(r.id)">删日志</Button>
                   <Button variant="ghost" size='sm' @click="removeRun(r.id)">删记录</Button>
-                </td>              </tr>
-            </tbody>
-          </table>
+                </TableCell>              </TableRow>
+            </TableBody>
+          </Table>
 
-          <table v-else class="table">
-            <thead><tr><th>版本</th><th class="col-r">大小</th><th>打包时间</th><th>位置</th><th>存放路径</th><th></th></tr></thead>
-            <tbody>
-              <tr v-for="r in recordsReleases" :key="r.id">
-                <td class="mono cell-strong" style="font-size:var(--t-sm)">
+          <Table>
+            <TableHeader><TableRow><TableHead>版本</TableHead><TableHead class="col-r">大小</TableHead><TableHead>打包时间</TableHead><TableHead>位置</TableHead><TableHead>存放路径</TableHead><TableHead></TableHead></TableRow></TableHeader>
+            <TableBody>
+              <TableRow v-for="r in recordsReleases" :key="r.id">
+                <TableCell class="mono cell-strong" style="font-size:var(--t-sm)">
                   {{ r.version }}
                   <div v-if="store.targetById[r.targetId]?.currentReleaseId === r.id" class="ver-live" style="margin-top:3px">当前线上</div>
-                </td>
-                <td class="col-r mono num" style="font-size:var(--t-sm)">{{ fmtBytes(r.sizeBytes) }}</td>
-                <td class="mono" style="font-size:var(--t-sm)">{{ fmtTime(r.createdAt) }}</td>
-                <td><span class="badge" :class="(r.location || 'local')==='remote'?'badge--info':''">{{ (r.location || 'local')==='remote'?'线上':'本地' }}</span></td>
-                <td><div class="mono rec-path" :title="r.artifactPath">{{ r.artifactPath }}</div></td>
-                <td class="col-r" style="white-space:nowrap">
+                </TableCell>
+                <TableCell class="col-r mono num" style="font-size:var(--t-sm)">{{ fmtBytes(r.sizeBytes) }}</TableCell>
+                <TableCell class="mono" style="font-size:var(--t-sm)">{{ fmtTime(r.createdAt) }}</TableCell>
+                <TableCell><Badge :variant="(r.location || 'local')==='remote' ? 'info' : 'secondary'">{{ (r.location || 'local')==='remote'?'线上':'本地' }}</Badge></TableCell>
+                <TableCell><div class="mono rec-path" :title="r.artifactPath">{{ r.artifactPath }}</div></TableCell>
+                <TableCell class="col-r" style="white-space:nowrap">
                   <Button variant="ghost" size='sm' :disabled="store.targetById[r.targetId]?.currentReleaseId === r.id || r.status !== 'AVAILABLE'"
                     @click="rollbackTo(r)">{{ store.targetById[r.targetId]?.currentReleaseId === r.id ? '已在线' : '回滚到此处' }}</Button>
                   <Button variant="ghost" size='sm' v-if="(r.location || 'local') !== 'remote'" @click="reveal(r)">文件位置</Button>
-                </td>
-              </tr>
-            </tbody>
-          </table>
+                </TableCell>
+              </TableRow>
+            </TableBody>
+          </Table>
         </div>
       </DialogContent>
     </Dialog>
@@ -1017,7 +1026,7 @@ function removePostCmd(i: number) {
           <div class="faint" style="font-size:var(--t-xs);margin-top:4px"><span class="mono">{{ wizardFullPath }}</span></div>
         </div><Button variant="ghost" size='icon-sm' @click="wizardOpen=false">✕</Button></div>
         <div class="dialog__body">
-          <div v-if="saveErr" class="notice notice--danger" style="margin-bottom:var(--s-4)"><span class="notice__icon">!</span><div>{{ saveErr }}</div></div>
+          <Alert v-if="saveErr" variant="destructive" class="mb-4"><AlertDescription>{{ saveErr }}</AlertDescription></Alert>
           <label class="field"><span class="label">安装命令（本地依赖已装好可留空）</span>
             <Input class="mono" v-model="wizardSub.buildConfig.installCmd" placeholder="如 pnpm install --frozen-lockfile" />
           </label>
@@ -1060,7 +1069,7 @@ function removePostCmd(i: number) {
           <div v-for="t in bulkRows" :key="t.id" class="target" style="cursor:pointer" @click="toggleBulk(t.id)">
             <Checkbox :model-value="bulkSelected.includes(t.id)" @update:model-value="toggleBulk(t.id)" @click.stop />
             <div class="target__main">
-              <div class="target__name">{{ bulkSubName(t.id) }} <span class="faint">/</span> {{ t.name }} <span class="badge" :class="envBadge(t.envTag)">{{ envLabel(t.envTag) }}</span></div>
+              <div class="target__name">{{ bulkSubName(t.id) }} <span class="faint">/</span> {{ t.name }} <Badge :variant="envVariant(t.envTag)">{{ envLabel(t.envTag) }}</Badge></div>
               <div class="target__addr">{{ serverName(t.serverId) }} · <span class="mono">{{ t.remoteDir }}</span></div>
             </div>
           </div>

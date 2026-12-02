@@ -5,6 +5,7 @@ import { useAppStore } from './stores/app'
 import { useToastStore } from './stores/toast'
 import ToastHost from './components/ToastHost.vue'
 import ConfirmHost from './components/ConfirmHost.vue'
+import { Badge } from '@/components/ui/badge'
 import { api } from './lib/api'
 import appIcon from '../icons/128x128.png'
 
@@ -85,7 +86,7 @@ const nav = [
       <!-- 左侧留白给系统红绿灯按钮（位置由 tauri.conf.json 的 trafficLightPosition 决定） -->
       <div class="titlebar__lights-space" data-tauri-drag-region></div>
       <div class="titlebar__name" data-tauri-drag-region>本地部署面板</div>
-      <div class="titlebar__tools"><span class="badge">macOS · Apple Silicon</span></div>
+      <div class="titlebar__tools"><Badge variant="outline">macOS · Apple Silicon</Badge></div>
     </header>
     <div class="app-body">
       <aside class="side">
@@ -104,10 +105,10 @@ const nav = [
         <div class="side__foot">
           <div class="side__label"><span>状态</span></div>
           <button v-if="update" class="side__item side__update" @click="openRelease" title="点击前往下载">
-            <span class="badge badge--accent badge--dot">新版本 v{{ update.latestVersion }}</span>
+            <Badge variant="accent" dot>新版本 v{{ update.latestVersion }}</Badge>
           </button>
           <div class="side__item" style="cursor:default">
-            <span class="badge badge--success badge--dot">本机运行</span>
+            <Badge variant="success" dot>本机运行</Badge>
           </div>
         </div>
       </aside>
