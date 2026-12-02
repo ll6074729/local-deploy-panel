@@ -32,6 +32,7 @@ export const api = {
   deleteSubProject: (id: string) => call<void>('delete_sub_project', { id }),
   syncSubProjects: (projectId: string) => call<SubProject[]>('sync_sub_projects', { projectId }),
   expandSubProject: (id: string) => call<SubProject[]>('expand_sub_project', { id }),
+  restoreIgnored: (projectId: string) => call<SubProject[]>('restore_ignored', { projectId }),
   listBuildCommands: (rootPath: string) => call<BuildOption[]>('list_build_commands', { rootPath }),
 
   listServers: () => call<Server[]>('list_servers'),

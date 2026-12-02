@@ -107,6 +107,21 @@ const layout = computed(() => infer.value?.layout || 'single')
 const candidates = computed(() => infer.value?.candidates || [])
 
 // ---- 子项目管理 ----
+async function ignoreSub(id: string) {
+  const sub = subProjects.value.find(s => s.id === id)
+  if (!sub) return
+  if (!await ask.ask({ title: `忽略「${sub.name}」？`, message: '它不会出现在子项目列表中，重新扫描也不会复活。\n之后可用「恢复忽略项」找回。', danger: true, confirmText: '忽略' })) return
+  await saveSub({ ...sub, ignored: true })
+  await loadSubs()
+  toast.push('info', '已忽略', sub.name)
+}
+
+async function restoreIgnored() {
+  const list = await api.restoreIgnored(project.value!.id)
+  await loadSubs()
+  toast.push(list.length ? 'success' : 'info', list.length ? `已恢复 ${list.length} 个` : '没有忽略项')
+}
+
 // ---- 子项目配置向导：逐个完善未配置的子项目 ----
 const wizardOpen = ref(false)
 const wizardIndex = ref(0)
@@ -540,7 +555,9 @@ async function deleteThisProject() {
                 <div class="row row--gap">
                   <Button variant="ghost" size='sm' @click="openAddSub">+ 添加</Button>
                   <Button variant="ghost" size='sm' @click="syncSubProjects">{{ syncing ? '扫描中…' : '重新扫描' }}</Button>
+                  <Button variant="ghost" size='sm' @click="restoreIgnored">恢复忽略项</Button>
                   <Button variant="secondary" size='sm' v-if="selectedSub?.inferResult?.layout && selectedSub.inferResult.layout !== 'single'" @click="expandSub(selectedSub!.id)">展开子包</Button>
+                  <Button variant="ghost" size='sm' v-if="selectedSub" @click="ignoreSub(selectedSub.id)">忽略</Button>
                   <Button variant="destructive" size='sm' v-if="selectedSub" @click="removeSub(selectedSub.id)">删除</Button>
                 </div>
               </div>
@@ -698,6 +715,7 @@ async function deleteThisProject() {
     </Dialog>
 
     <SubProjectWizard
+      :open="wizardOpen"
       :sub="wizardSub"
       :index="wizardIndex"
       :total="subProjects.length"
@@ -707,6 +725,7 @@ async function deleteThisProject() {
       :err="saveErr"
       @save="wizardSave"
       @skip="wizardSkip"
+      @close="wizardOpen = false"
     />
 <BulkDeployDialog
       :open="bulkOpen"

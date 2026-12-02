@@ -6,6 +6,8 @@ import BuildConfigFields from './BuildConfigFields.vue'
 import type { BuildOption, SubProject } from '../types'
 
 const props = defineProps<{
+  /** 显式开关（独立于 sub，避免关闭被状态顶回） */
+  open: boolean
   /** 当前向导指向的子项目（null = 关闭） */
   sub: SubProject | null
   index: number
@@ -19,11 +21,12 @@ const props = defineProps<{
 const emit = defineEmits<{
   (e: 'save', advance: boolean): void
   (e: 'skip'): void
+  (e: 'close'): void
 }>()
 </script>
 
 <template>
-  <Dialog :open="!!sub" @update:open="(v: boolean) => { if (!v) emit('skip') }">
+  <Dialog :open="open" @update:open="(v: boolean) => { if (!v) emit('close') }">
     <DialogContent class="max-w-[600px]">
       <DialogHeader>
         <DialogTitle>

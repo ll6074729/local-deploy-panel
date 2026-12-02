@@ -58,6 +58,8 @@ export interface SubProject {
   id: string; projectId: string; path: string; name: string;
   stackType: StackType; buildConfig: TargetBuildConfig & Record<string, unknown>;
   inferResult?: InferResult; createdAt: number;
+  /** 标记"这不是项目"：列表不显示，重扫描不复活 */
+  ignored?: boolean;
 }
 
 export interface Target {

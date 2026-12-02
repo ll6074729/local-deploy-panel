@@ -44,6 +44,7 @@ pub fn run() {
             commands::sub_project::delete_sub_project,
             commands::sub_project::sync_sub_projects,
             commands::sub_project::expand_sub_project,
+            commands::sub_project::restore_ignored,
             commands::release::list_releases,
             commands::release::delete_releases,
             commands::deploy::start_deploy,

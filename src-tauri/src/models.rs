@@ -148,6 +148,9 @@ pub struct SubProject {
     pub build_config: Value,
     pub infer_result: Option<Value>,
     pub created_at: i64,
+    /// 用户标记"这不是项目"：列表不显示，重新扫描也不复活
+    #[serde(default)]
+    pub ignored: bool,
 }
 
 pub fn effective_build(project: &Project, sub: Option<&SubProject>, target: Option<&Target>) -> EffectiveBuild {

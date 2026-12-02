@@ -203,7 +203,7 @@ async fn execute(app: AppHandle, state: &AppState, run_id: String, is_rollback: 
                 let stack_type: String = r.get(4)?; let bc: String = r.get(5)?; let ir: Option<String> = r.get(6)?;
                 Ok(SubProject { id:r.get(0)?, project_id:r.get(1)?, path:r.get(2)?, name:r.get(3)?, stack_type,
                     build_config: serde_json::from_str(&bc).unwrap_or(json!({})),
-                    infer_result: ir.and_then(|s| serde_json::from_str(&s).ok()), created_at:r.get(7)? })
+                    infer_result: ir.and_then(|s| serde_json::from_str(&s).ok()), created_at:r.get(7)?, ignored:false })
             }).ok()
         }
         None => None,

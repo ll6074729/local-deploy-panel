@@ -3,7 +3,11 @@ use rusqlite::{params, OptionalExtension};
 use serde_json::{json, Value};
 use tauri::State;
 
-const SUB_COLS: &str = "id,project_id,path,name,stack_type,build_config,infer_result,created_at";
+fn has_ignored_field(v: &Value) -> bool {
+    v.get("ignored").map(|x| !x.is_null()).unwrap_or(false)
+}
+
+const SUB_COLS: &str = "id,project_id,path,name,stack_type,build_config,infer_result,created_at,ignored";
 
 fn row_to_sub(r: &rusqlite::Row<'_>) -> rusqlite::Result<SubProject> {
     let stack_type: String = r.get(4)?;
@@ -15,19 +19,21 @@ fn row_to_sub(r: &rusqlite::Row<'_>) -> rusqlite::Result<SubProject> {
         build_config: serde_json::from_str(&bc).unwrap_or(Value::Object(Default::default())),
         infer_result: ir.and_then(|s| serde_json::from_str(&s).ok()),
         created_at: r.get(7)?,
+        ignored: r.get::<_, i64>(8)? != 0,
     })
 }
 
 #[tauri::command]
 pub fn list_sub_projects(state: State<'_, AppState>, project_id: String) -> Result<Vec<SubProject>, String> {
     let db = state.db.lock().map_err(|e| e.to_string())?;
-    let mut stmt = db.prepare(&format!("SELECT {SUB_COLS} FROM sub_project WHERE project_id=?1 ORDER BY path")).map_err(|e| e.to_string())?;
+    let mut stmt = db.prepare(&format!("SELECT {SUB_COLS} FROM sub_project WHERE project_id=?1 AND ignored=0 ORDER BY path")).map_err(|e| e.to_string())?;
     let rows = stmt.query_map(params![project_id], row_to_sub).map_err(|e| e.to_string())?;
     Ok(rows.flatten().collect())
 }
 
 #[tauri::command]
 pub fn save_sub_project(state: State<'_, AppState>, sub: Value) -> Result<SubProject, String> {
+    let raw_json = sub.clone();
     let mut s: SubProject = serde_json::from_value(sub).map_err(|e| e.to_string())?;
     if s.id.is_empty() { s.id = new_id("sub"); }
     if s.created_at == 0 { s.created_at = now_ms(); }
@@ -38,11 +44,21 @@ pub fn save_sub_project(state: State<'_, AppState>, sub: Value) -> Result<SubPro
     }
     if s.stack_type.is_empty() { s.stack_type = "unknown".into(); }
     let db = state.db.lock().map_err(|e| e.to_string())?;
-    db.execute(
-        &format!("INSERT INTO sub_project({SUB_COLS}) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)
-         ON CONFLICT(project_id, path) DO UPDATE SET name=excluded.name,stack_type=excluded.stack_type,build_config=excluded.build_config,infer_result=excluded.infer_result"),
-        params![s.id, s.project_id, s.path, s.name, s.stack_type, serde_json::to_string(&s.build_config).unwrap(), s.infer_result.as_ref().map(|v| serde_json::to_string(v).unwrap()), s.created_at],
-    ).map_err(|e| format!("保存子项目失败: {e}"))?;
+    // 调用方显式传 ignored 时才更新该标记（同步流程不允许复活用户忽略的子项目）
+    let explicit_ignored = has_ignored_field(&raw_json);
+    let sql = if explicit_ignored {
+        format!("INSERT INTO sub_project({SUB_COLS}) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)
+         ON CONFLICT(project_id, path) DO UPDATE SET name=excluded.name,stack_type=excluded.stack_type,build_config=excluded.build_config,infer_result=excluded.infer_result,ignored=excluded.ignored")
+    } else {
+        format!("INSERT INTO sub_project(id,project_id,path,name,stack_type,build_config,infer_result,created_at) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)
+         ON CONFLICT(project_id, path) DO UPDATE SET name=excluded.name,stack_type=excluded.stack_type,build_config=excluded.build_config,infer_result=excluded.infer_result")
+    };
+    let ignored_i: i64 = if s.ignored { 1 } else { 0 };
+    if explicit_ignored {
+        db.execute(&sql, params![s.id, s.project_id, s.path, s.name, s.stack_type, serde_json::to_string(&s.build_config).unwrap(), s.infer_result.as_ref().map(|v| serde_json::to_string(v).unwrap()), s.created_at, ignored_i]).map_err(|e| format!("保存子项目失败: {e}"))?;
+    } else {
+        db.execute(&sql, params![s.id, s.project_id, s.path, s.name, s.stack_type, serde_json::to_string(&s.build_config).unwrap(), s.infer_result.as_ref().map(|v| serde_json::to_string(v).unwrap()), s.created_at]).map_err(|e| format!("保存子项目失败: {e}"))?;
+    }
     // 冲突更新后 id 可能仍是旧行的，读回实际行
     let id: String = db.query_row("SELECT id FROM sub_project WHERE project_id=?1 AND path=?2", params![s.project_id, s.path], |r| r.get(0)).map_err(|e| e.to_string())?;
     s.id = id;
@@ -77,8 +93,18 @@ pub fn sync_sub_projects(state: State<'_, AppState>, project_id: String) -> Resu
         .map(|c| c["path"].as_str().unwrap_or("").to_string())
         .collect();
 
+    let ignored_paths: Vec<String> = {
+        let db = state.db.lock().map_err(|e| e.to_string())?;
+        let mut stmt = db.prepare("SELECT path FROM sub_project WHERE project_id=?1 AND ignored=1").map_err(|e| e.to_string())?;
+        let rows = stmt.query_map(params![project_id], |r| r.get::<_, String>(0)).map_err(|e| e.to_string())?.flatten().collect();
+        drop(stmt);
+        rows
+    };
+
     let mut saved = Vec::new();
     for c in collected.iter() {
+        let cpath = c["path"].as_str().unwrap_or("");
+        if ignored_paths.iter().any(|p| p == cpath) { continue; }
         let sub = json!({
             "projectId": project_id,
             "path": c["path"],
@@ -105,6 +131,7 @@ pub fn sync_sub_projects(state: State<'_, AppState>, project_id: String) -> Resu
             rows
         };
         for (id, path) in existing {
+            if ignored_paths.contains(&path) { continue; }
             if !collected_paths.contains(&path) {
                 let tids = crate::commands::common::query_id_column(&db, "SELECT id FROM target WHERE sub_project_id=?1", &[&id]);
                 crate::commands::common::cascade_delete_targets(&db, &tids);
@@ -118,7 +145,7 @@ pub fn sync_sub_projects(state: State<'_, AppState>, project_id: String) -> Resu
         db.execute("DELETE FROM sub_project WHERE project_id=?1", params![project_id]).map_err(|e| e.to_string())?;
     }
     let db = state.db.lock().map_err(|e| e.to_string())?;
-    let mut stmt = db.prepare(&format!("SELECT {SUB_COLS} FROM sub_project WHERE project_id=?1 ORDER BY path")).map_err(|e| e.to_string())?;
+    let mut stmt = db.prepare(&format!("SELECT {SUB_COLS} FROM sub_project WHERE project_id=?1 AND ignored=0 ORDER BY path")).map_err(|e| e.to_string())?;
     let rows = stmt.query_map(params![project_id], row_to_sub).map_err(|e| e.to_string())?;
     Ok(rows.flatten().collect())
 }
@@ -130,8 +157,7 @@ fn save_sub_project_inner(state: &State<'_, AppState>, s: SubProject) -> Result<
 
 /// 收集子项目候选：
 /// - multi（一目录多项目）：只取第一层；
-/// - monorepo 候选：自动展开其第一层子包，但跳过明显不可部署的工具包
-///   （package.json 标记 private 且没有 build 脚本的，如 internal 插件）。
+/// monorepo 根登记为子项目（可用根命令构建）；是否展开由用户手动「展开子包」。
 fn collect_sub_candidates(root: &str) -> Vec<Value> {
     let mut out: Vec<Value> = Vec::new();
     let Ok(inf) = infer::infer_project(root) else { return out };
@@ -146,21 +172,10 @@ fn collect_sub_candidates(root: &str) -> Vec<Value> {
             if let Some(cj) = candidate_with_infer(root, &rel, &child_inf) { out.push(cj); }
             continue;
         }
-        // 只登记独立项目；monorepo 根本身不登记，仅往里查一层
-        if layout == "monorepo" {
-            let children = child_inf.get("candidates").and_then(|v| v.as_array().cloned()).unwrap_or_default();
-            for gc in children {
-                let child_rel = gc["path"].as_str().unwrap_or("").to_string();
-                if child_rel.is_empty() { continue; }
-                let gpath = format!("{}/{}", rel.trim_matches('/'), child_rel.trim_matches('/'));
-                let gdir = format!("{root}/{}", gpath.trim_matches('/'));
-                if skip_tooling(&gdir) { continue; }
-                if let Ok(ginf) = infer::infer_project(&gdir) {
-                    if let Some(cj) = candidate_with_infer(root, &gpath, &ginf) { out.push(cj); }
-                } else if let Some(cj) = candidate_with_infer(root, &gpath, &child_inf) {
-                    out.push(cj);
-                }
-            }
+        // monorepo / multi 候选：只登记自身（可用根命令构建），是否往里看由用户手动「展开子包」
+        if let Some(mut cj) = candidate_with_infer(root, &rel, &child_inf) {
+            cj["isWorkspace"] = json!(true);
+            out.push(cj);
         }
     }
     out.sort_by(|a, b| a["path"].as_str().unwrap_or("").cmp(b["path"].as_str().unwrap_or("")));
@@ -225,7 +240,7 @@ pub fn expand_sub_project(state: State<'_, AppState>, id: String) -> Result<Vec<
     }
 
     let db = state.db.lock().map_err(|e| e.to_string())?;
-    let mut stmt = db.prepare(&format!("SELECT {SUB_COLS} FROM sub_project WHERE project_id=?1 ORDER BY path")).map_err(|e| e.to_string())?;
+    let mut stmt = db.prepare(&format!("SELECT {SUB_COLS} FROM sub_project WHERE project_id=?1 AND ignored=0 ORDER BY path")).map_err(|e| e.to_string())?;
     let rows = stmt.query_map(params![project_id], row_to_sub).map_err(|e| e.to_string())?;
     Ok(rows.flatten().collect())
 }
@@ -283,18 +298,27 @@ mod tests {
 
         let subs = collect_sub_candidates(dir.to_str().unwrap());
         let paths: Vec<String> = subs.iter().map(|s| s["path"].as_str().unwrap_or("").to_string()).collect();
-        // 只登记独立项目：3 个顶层独立项目 + monorepo 内可部署子包（web-ele）
-        // monorepo 根本身不登记；internal/lint-configs（private 且无 build）跳过
+        // 与新建页一致：只识别第一层 4 个（3 独立项目 + monorepo 根），不自动展开
         assert_eq!(paths.len(), 4, "{paths:?}");
         assert!(paths.contains(&"backend-admin-api".to_string()), "{paths:?}");
         assert!(paths.contains(&"backend-xcx-api".to_string()), "{paths:?}");
         assert!(paths.contains(&"love-xcx".to_string()), "{paths:?}");
-        assert!(paths.contains(&"backend-admin/packages/web-ele".to_string()), "{paths:?}");
-        assert!(!paths.contains(&"backend-admin".to_string()), "{paths:?}");
+        assert!(paths.contains(&"backend-admin".to_string()), "{paths:?}");
+        assert!(!paths.contains(&"backend-admin/packages/web-ele".to_string()), "{paths:?}");
         assert!(!paths.contains(&"backend-admin/internal/lint-configs".to_string()), "{paths:?}");
-        // vue 子包推断正确
-        let web = subs.iter().find(|s| s["path"] == "backend-admin/packages/web-ele").unwrap();
-        assert_eq!(web["stack"], "vue");
-        assert_eq!(web["artifactPath"], "dist");
+        // monorepo 根可部署（有 build 脚本），且标记为工作区（可手动展开）
+        let root = subs.iter().find(|s| s["path"] == "backend-admin").unwrap();
+        assert_eq!(root["buildCmd"], "pnpm run build");
+        assert_eq!(root["isWorkspace"], true);
     }
+}
+
+/// 恢复被忽略的子项目（重新出现在列表中）
+#[tauri::command]
+pub fn restore_ignored(state: State<'_, AppState>, project_id: String) -> Result<Vec<SubProject>, String> {
+    let db = state.db.lock().map_err(|e| e.to_string())?;
+    db.execute("UPDATE sub_project SET ignored=0 WHERE project_id=?1 AND ignored=1", params![project_id]).map_err(|e| e.to_string())?;
+    let mut stmt = db.prepare(&format!("SELECT {SUB_COLS} FROM sub_project WHERE project_id=?1 AND ignored=0 ORDER BY path")).map_err(|e| e.to_string())?;
+    let rows = stmt.query_map(params![project_id], row_to_sub).map_err(|e| e.to_string())?;
+    Ok(rows.flatten().collect())
 }
