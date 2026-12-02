@@ -1,7 +1,5 @@
 use serde::Serialize;
 use serde_json::Value;
-#[cfg(target_os = "windows")]
-use std::os::windows::process::CreationFlagsExt;
 
 /// GitHub Releases 更新检查：不发自己的服务，直接用 GitHub 官方 API。
 const RELEASE_API: &str = "https://api.github.com/repos/ll6074729/local-deploy-panel/releases/latest";
