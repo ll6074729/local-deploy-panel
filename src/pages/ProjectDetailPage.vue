@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { fmtBytes, fmtTime, envTagMeta, joinRel } from '@/lib/format'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
@@ -6,6 +7,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Input } from '@/components/ui/input'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import BuildConfigFields from '@/components/BuildConfigFields.vue'
 import { Button } from '@/components/ui/button'
 import { ref, computed, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -33,8 +35,7 @@ const selectedSubId = ref('')
 const selectedSub = computed(() => subProjects.value.find(s => s.id === selectedSubId.value) || null)
 const hasSubs = computed(() => subProjects.value.length > 0)
 const subFullPath = computed(() => {
-  const base = (project.value?.rootPath || '').replace(/\/+$/, '')
-  return selectedSub.value ? `${base}/${selectedSub.value.path}` : base
+  return selectedSub.value ? joinRel(project.value?.rootPath || '', selectedSub.value.path) : (project.value?.rootPath || '')
 })
 // 当前编辑的构建配置：有子项目时绑定子项目，否则绑定项目根
 const bf = computed(() => (hasSubs.value ? selectedSub.value?.buildConfig : project.value?.buildConfig) as TargetBuildConfig | undefined)
@@ -43,7 +44,7 @@ const serverOptions = computed(() => store.servers)
 const serverName = (sid: string) => store.serverById[sid]?.name || sid
 
 const envLabel = (t?: string) => !t ? '测试' : t === 'prod' ? '生产' : t === 'preview' ? '预览' : t === 'test' ? '测试' : t
-const envVariant = (t?: string) => t === 'prod' ? 'warning' : t === 'preview' ? 'info' : t === 'test' ? 'success' : 'secondary'
+const envVariant = (t?: string) => envTagMeta(t).variant
 
 const buildOptions = ref<BuildOption[]>([])
 const loadingBuildOptions = ref(false)
@@ -110,19 +111,6 @@ async function loadBuildOptions() {
 onMounted(load)
 watch(id, load)
 
-function pickProjectBuild(cmd: string) {
-  if (!project.value || !cmd) return
-  project.value.buildConfig.buildCmd = cmd
-  const opt = buildOptions.value.find(o => o.cmd === cmd)
-  if (opt?.artifactPath && !project.value.buildConfig.artifactPath?.trim()) {
-    project.value.buildConfig.artifactPath = opt.artifactPath
-  }
-}
-
-function pickTargetBuild(cmd: string) {
-  editBuild.value.buildCmd = cmd
-}
-
 const layout = computed(() => infer.value?.layout || 'single')
 const candidates = computed(() => infer.value?.candidates || [])
 
@@ -168,16 +156,6 @@ async function openWizard() {
   wizardOpen.value = true
   wizardSaving.value = false
   try { wizardBuildOptions.value = await api.listBuildCommands(wizardFullPath.value) } catch { wizardBuildOptions.value = [] }
-}
-
-function wizardPickBuild(cmd: string) {
-  const s = wizardSub.value
-  if (!s || !cmd) return
-  s.buildConfig.buildCmd = cmd
-  const opt = wizardBuildOptions.value.find(o => o.cmd === cmd)
-  if (opt?.artifactPath && !s.buildConfig.artifactPath?.trim()) {
-    s.buildConfig.artifactPath = opt.artifactPath
-  }
 }
 
 async function wizardSave(advance: boolean) {
@@ -616,13 +594,6 @@ function runStatus(s?: string) {
   if (s === 'CREATED' || s === 'RUNNING') return { t: '进行中', c: 'badge--accent badge--dot' }
   return { t: s || '-', c: '' }
 }
-function fmtTime(ts?: number) {
-  if (!ts) return '-'
-  const d = new Date(ts)
-  const pad = (x:number) => String(x).padStart(2, '0')
-  return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
-}
-function fmtBytes(n:number){ if(n<1024) return n+' B'; if(n<1048576) return (n/1024).toFixed(1)+' KB'; if(n<1073741824) return (n/1048576).toFixed(1)+' MB'; return (n/1073741824).toFixed(2)+' GB' }
 
 async function reveal(rel?: Release) {
   if (!rel) return
@@ -639,7 +610,7 @@ async function rollbackTo(rel: Release) {
   try {
     const run = await api.startRollback(rel.id, rel.targetId)
     recordsTarget.value = null
-    await store.refreshRuns(); await store.refreshReleases(); await store.refreshTargets()
+    await store.invalidate(['runs','releases','targets'])
     router.push(`/runs/${run.id}`)
   } catch (e:any) { recordsErr.value = String(e?.message || e) }
 }
@@ -652,7 +623,7 @@ async function deleteThisProject() {
   if (!await ask.ask({ title: '再次确认', message: '真的要删除该项目吗？此操作不可恢复。', danger: true, confirmText: '确认删除' })) return
   try {
     await api.deleteProject(project.value.id)
-    await store.refreshProjects(); await store.refreshTargets(); await store.refreshRuns(); await store.refreshReleases()
+    await store.refreshAfterCascadeDelete()
     toast.push('info', '项目已删除', project.value.name)
     router.push('/projects')
   } catch (e:any) { saveErr.value = String(e?.message || e) }
@@ -758,23 +729,7 @@ function removePostCmd(i: number) {
                 </label>
               </template>
               <label class="infer-field"><div class="infer-field__label">包管理器</div><Input class="mono" v-model="bf.packageManager" placeholder="npm / pnpm / yarn / maven..." /></label>
-              <div class="infer-field" style="grid-column:1/-1">
-                <Checkbox v-model="bf.runInstall">执行安装命令</Checkbox>
-                <span class="hint">本地依赖已安装时可关闭，部署时会跳过安装步骤（命令仍保留）。</span>
-              </div>
-              <label class="infer-field" style="grid-column:1/-1"><div class="infer-field__label">安装命令</div><Input class="mono" v-model="bf.installCmd" :disabled="bf.runInstall === false" placeholder="如 pnpm install --frozen-lockfile" /></label>
-              <label class="infer-field" style="grid-column:1/-1">
-                <div class="infer-field__label">构建命令</div>
-                <Select :model-value="bf.buildCmd || ''" @update:model-value="pickProjectBuild">
-  <SelectTrigger class="w-full"><SelectValue placeholder="" /></SelectTrigger>
-  <SelectContent>
-      <SelectItem value="">{{ loadingBuildOptions ? '读取配置中…' : '从配置文件选择命令…' }}</SelectItem>
-      <SelectItem v-for="o in buildOptions" :key="o.cmd" :value="o.cmd">{{ o.label }}（{{ o.source }}）</SelectItem>
-      <SelectItem v-if="bf.buildCmd && !buildOptions.some(o => o.cmd === bf!.buildCmd)" :value="bf.buildCmd">自定义 / 已失效：{{ bf.buildCmd }}</SelectItem>
-  </SelectContent>
-</Select>
-                <Input class="mono" v-model="bf.buildCmd" placeholder="选择后仍可手动修改，如 pnpm build" />
-              </label>
+                            <BuildConfigFields class="col-span-full" :config="bf" :options="buildOptions" :loading="loadingBuildOptions" show-install-toggle />
               <label class="infer-field"><div class="infer-field__label">产物路径</div><Input class="mono" v-model="bf.artifactPath" placeholder="dist / build / target..." /></label>
               <template v-if="!hasSubs">
                 <label class="infer-field"><div class="infer-field__label">依赖策略</div>
@@ -902,20 +857,7 @@ function removePostCmd(i: number) {
   </SelectContent>
 </Select>
             </label>
-            <label class="field" style="margin-top:var(--s-2)"><span class="label">安装命令</span>
-              <Input class="mono" v-model="editBuild.installCmd" :placeholder="inheritedBuild.installCmd || '继承项目（未配置）'" />
-            </label>
-            <label class="field" style="margin-top:var(--s-2)"><span class="label">构建命令</span>
-              <Select :model-value="editBuild.buildCmd || ''" @update:model-value="pickTargetBuild">
-  <SelectTrigger class="w-full"><SelectValue placeholder="" /></SelectTrigger>
-  <SelectContent>
-      <SelectItem value="">继承项目（{{ inheritedBuild.buildCmd || '未配置' }}）</SelectItem>
-      <SelectItem v-for="o in buildOptions" :key="o.cmd" :value="o.cmd">{{ o.label }}（{{ o.source }}）</SelectItem>
-      <SelectItem v-if="editBuild.buildCmd && !buildOptions.some(o => o.cmd === editBuild.buildCmd)" :value="editBuild.buildCmd">自定义 / 已失效：{{ editBuild.buildCmd }}</SelectItem>
-  </SelectContent>
-</Select>
-              <Input class="mono" v-model="editBuild.buildCmd" :placeholder="inheritedBuild.buildCmd || '继承项目（未配置）'" />
-            </label>
+            <BuildConfigFields :config="editBuild" :options="buildOptions" :loading="loadingBuildOptions" />
             <label class="field" style="margin-top:var(--s-2)"><span class="label">产物路径</span>
               <Input class="mono" v-model="editBuild.artifactPath" :placeholder="inheritedBuild.artifactPath || '继承项目（如 dist）'" />
             </label>
@@ -1027,23 +969,7 @@ function removePostCmd(i: number) {
         </div><Button variant="ghost" size='icon-sm' @click="wizardOpen=false">✕</Button></div>
         <div class="dialog__body">
           <Alert v-if="saveErr" variant="destructive" class="mb-4"><AlertDescription>{{ saveErr }}</AlertDescription></Alert>
-          <label class="field"><span class="label">安装命令（本地依赖已装好可留空）</span>
-            <Input class="mono" v-model="wizardSub.buildConfig.installCmd" placeholder="如 pnpm install --frozen-lockfile" />
-          </label>
-          <label class="field" style="margin-top:var(--s-4)"><span class="label">构建命令</span>
-            <Select :model-value="wizardSub.buildConfig.buildCmd || ''" @update:model-value="wizardPickBuild">
-  <SelectTrigger class="w-full"><SelectValue placeholder="" /></SelectTrigger>
-  <SelectContent>
-      <SelectItem value="">手动填写 / 从配置选择…</SelectItem>
-      <SelectItem v-for="o in wizardBuildOptions" :key="o.cmd" :value="o.cmd">{{ o.label }}（{{ o.source }}）</SelectItem>
-      <SelectItem v-if="wizardSub.buildConfig.buildCmd && !wizardBuildOptions.some(o => o.cmd === wizardSub!.buildConfig.buildCmd)" :value="wizardSub.buildConfig.buildCmd">自定义 / 已失效：{{ wizardSub.buildConfig.buildCmd }}</SelectItem>
-  </SelectContent>
-</Select>
-            <Input class="mono" v-model="wizardSub.buildConfig.buildCmd" style="margin-top:var(--s-2)" placeholder="如 pnpm run build" />
-          </label>
-          <label class="field" style="margin-top:var(--s-4)"><span class="label">产物路径</span>
-            <Input class="mono" v-model="wizardSub.buildConfig.artifactPath" placeholder="dist / build / target..." />
-          </label>
+          <BuildConfigFields :config="wizardSub.buildConfig" :options="wizardBuildOptions" show-install-toggle />
           <div class="hint" style="margin-top:var(--s-3)">配置会在保存后记住；后续可随时在详情页修改。</div>
         </div>
         <DialogFooter class="justify-start">

@@ -22,12 +22,8 @@ fn row_to_sub(r: &rusqlite::Row<'_>) -> rusqlite::Result<SubProject> {
 pub fn list_sub_projects(state: State<'_, AppState>, project_id: String) -> Result<Vec<SubProject>, String> {
     let db = state.db.lock().map_err(|e| e.to_string())?;
     let mut stmt = db.prepare(&format!("SELECT {SUB_COLS} FROM sub_project WHERE project_id=?1 ORDER BY path")).map_err(|e| e.to_string())?;
-    let rows = stmt.query_map(params![project_id], row_to_target_mapper()).map_err(|e| e.to_string())?;
+    let rows = stmt.query_map(params![project_id], row_to_sub).map_err(|e| e.to_string())?;
     Ok(rows.flatten().collect())
-}
-
-fn row_to_target_mapper() -> impl FnMut(&rusqlite::Row<'_>) -> rusqlite::Result<SubProject> {
-    row_to_sub
 }
 
 #[tauri::command]
@@ -60,32 +56,9 @@ pub fn delete_sub_project(state: State<'_, AppState>, id: String) -> Result<(), 
     let (project_id, path): (String, String) = db.query_row("SELECT project_id,path FROM sub_project WHERE id=?1", params![id], |r| Ok((r.get(0)?, r.get(1)?))).optional()
         .map_err(|e| e.to_string())?
         .ok_or_else(|| "子项目不存在".to_string())?;
-    // 关联目标
-    let target_ids: Vec<String> = {
-        let mut stmt = db.prepare("SELECT id FROM target WHERE sub_project_id=?1").map_err(|e| e.to_string())?;
-        let ids = stmt.query_map(params![id], |r| r.get::<_, String>(0)).map_err(|e| e.to_string())?.flatten().collect();
-        drop(stmt);
-        ids
-    };
-    for tid in target_ids {
-        let files: Vec<String> = {
-            let mut stmt = db.prepare("SELECT artifact_path FROM release WHERE target_id=?1").map_err(|e| e.to_string())?;
-            let f = stmt.query_map(params![tid], |r| r.get::<_, String>(0)).map_err(|e| e.to_string())?.flatten().collect();
-            drop(stmt);
-            f
-        };
-        for f in files { let _ = std::fs::remove_file(&f); }
-        let logs: Vec<String> = {
-            let mut stmt = db.prepare("SELECT log_path FROM deploy_run WHERE target_id=?1").map_err(|e| e.to_string())?;
-            let f = stmt.query_map(params![tid], |r| r.get::<_, String>(0)).map_err(|e| e.to_string())?.flatten().collect();
-            drop(stmt);
-            f
-        };
-        for f in logs { let _ = std::fs::remove_file(&f); }
-        let _ = db.execute("DELETE FROM deploy_run WHERE target_id=?1", params![tid]);
-        let _ = db.execute("DELETE FROM release WHERE target_id=?1", params![tid]);
-        let _ = db.execute("DELETE FROM target WHERE id=?1", params![tid]);
-    }
+    // 关联目标级联清理
+    let target_ids = crate::commands::common::query_id_column(&db, "SELECT id FROM target WHERE sub_project_id=?1", &[&id]);
+    crate::commands::common::cascade_delete_targets(&db, &target_ids);
     let _ = db.execute("DELETE FROM sub_project WHERE id=?1", params![id]);
     let _ = project_id; let _ = path;
     Ok(())
@@ -133,9 +106,8 @@ pub fn sync_sub_projects(state: State<'_, AppState>, project_id: String) -> Resu
         };
         for (id, path) in existing {
             if !collected_paths.contains(&path) {
-                let _ = db.execute("DELETE FROM deploy_run WHERE target_id IN (SELECT id FROM target WHERE sub_project_id=?1)", params![id]);
-                let _ = db.execute("DELETE FROM release WHERE target_id IN (SELECT id FROM target WHERE sub_project_id=?1)", params![id]);
-                let _ = db.execute("DELETE FROM target WHERE sub_project_id=?1", params![id]);
+                let tids = crate::commands::common::query_id_column(&db, "SELECT id FROM target WHERE sub_project_id=?1", &[&id]);
+                crate::commands::common::cascade_delete_targets(&db, &tids);
                 let _ = db.execute("DELETE FROM sub_project WHERE id=?1", params![id]);
             }
         }
@@ -147,7 +119,7 @@ pub fn sync_sub_projects(state: State<'_, AppState>, project_id: String) -> Resu
     }
     let db = state.db.lock().map_err(|e| e.to_string())?;
     let mut stmt = db.prepare(&format!("SELECT {SUB_COLS} FROM sub_project WHERE project_id=?1 ORDER BY path")).map_err(|e| e.to_string())?;
-    let rows = stmt.query_map(params![project_id], row_to_target_mapper()).map_err(|e| e.to_string())?;
+    let rows = stmt.query_map(params![project_id], row_to_sub).map_err(|e| e.to_string())?;
     Ok(rows.flatten().collect())
 }
 
@@ -226,23 +198,8 @@ pub fn expand_sub_project(state: State<'_, AppState>, id: String) -> Result<Vec<
     // 该子项目名下的目标先级联清理（提示由前端确认）
     {
         let db = state.db.lock().map_err(|e| e.to_string())?;
-        let files: Vec<String> = {
-            let mut stmt = db.prepare("SELECT artifact_path FROM release WHERE target_id IN (SELECT id FROM target WHERE sub_project_id=?1)").map_err(|e| e.to_string())?;
-            let f = stmt.query_map(params![id], |r| r.get::<_, String>(0)).map_err(|e| e.to_string())?.flatten().collect();
-            drop(stmt);
-            f
-        };
-        for f in files { let _ = std::fs::remove_file(&f); }
-        let logs: Vec<String> = {
-            let mut stmt = db.prepare("SELECT log_path FROM deploy_run WHERE target_id IN (SELECT id FROM target WHERE sub_project_id=?1)").map_err(|e| e.to_string())?;
-            let f = stmt.query_map(params![id], |r| r.get::<_, String>(0)).map_err(|e| e.to_string())?.flatten().collect();
-            drop(stmt);
-            f
-        };
-        for f in logs { let _ = std::fs::remove_file(&f); }
-        let _ = db.execute("DELETE FROM deploy_run WHERE target_id IN (SELECT id FROM target WHERE sub_project_id=?1)", params![id]);
-        let _ = db.execute("DELETE FROM release WHERE target_id IN (SELECT id FROM target WHERE sub_project_id=?1)", params![id]);
-        let _ = db.execute("DELETE FROM target WHERE sub_project_id=?1", params![id]);
+        let tids = crate::commands::common::query_id_column(&db, "SELECT id FROM target WHERE sub_project_id=?1", &[&id]);
+        crate::commands::common::cascade_delete_targets(&db, &tids);
         let _ = db.execute("DELETE FROM sub_project WHERE id=?1", params![id]);
     }
 
@@ -269,7 +226,7 @@ pub fn expand_sub_project(state: State<'_, AppState>, id: String) -> Result<Vec<
 
     let db = state.db.lock().map_err(|e| e.to_string())?;
     let mut stmt = db.prepare(&format!("SELECT {SUB_COLS} FROM sub_project WHERE project_id=?1 ORDER BY path")).map_err(|e| e.to_string())?;
-    let rows = stmt.query_map(params![project_id], row_to_target_mapper()).map_err(|e| e.to_string())?;
+    let rows = stmt.query_map(params![project_id], row_to_sub).map_err(|e| e.to_string())?;
     Ok(rows.flatten().collect())
 }
 

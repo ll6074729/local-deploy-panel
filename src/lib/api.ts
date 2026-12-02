@@ -9,7 +9,15 @@ async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> 
     console.warn('[mock]', cmd, args)
     return mock(cmd, args) as T
   }
-  return invoke<T>(cmd, args)
+  try {
+    return await invoke<T>(cmd, args)
+  } catch (e) {
+    // seam 上的 adapter：Rust 侧 Result<_, String> 的裸 string 归一为 Error
+    if (e instanceof Error) throw e
+    if (typeof e === 'string') throw new Error(e)
+    const msg = (e as any)?.message ?? String(e)
+    throw new Error(msg)
+  }
 }
 
 export const api = {

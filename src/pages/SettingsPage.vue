@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { fmtBytes } from '@/lib/format'
 import { Switch } from '@/components/ui/switch'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Input } from '@/components/ui/input'
@@ -28,7 +29,6 @@ async function copyDiag() { await navigator.clipboard.writeText(diag.value || aw
 // ---- 数据管理 ----
 const dataInfo = ref<{ appDir: string; dbBytes: number; releasesBytes: number; logsBytes: number; cachesBytes: number } | null>(null)
 const clearing = ref(false)
-function fmtBytes(n:number){ if(n<1024) return n+' B'; if(n<1048576) return (n/1024).toFixed(1)+' KB'; if(n<1073741824) return (n/1048576).toFixed(1)+' MB'; return (n/1073741824).toFixed(2)+' GB' }
 onMounted(() => { api.getDataInfo().then(d => dataInfo.value = d).catch(() => {}) })
 async function openDataDir() { if (dataInfo.value) { try { await api.revealPath(dataInfo.value.appDir) } catch(e:any) { saveErr.value = String(e?.message || e) } } }
 async function clearAll() {

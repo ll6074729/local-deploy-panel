@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { envTagMeta } from '@/lib/format'
 import { onMounted, onUnmounted, ref } from 'vue'
 import { RouterView, RouterLink, useRoute } from 'vue-router'
 import { useAppStore } from './stores/app'
@@ -49,12 +50,12 @@ async function openRelease() {
   if (update.value) { try { await api.openUrl(update.value.releaseUrl) } catch { /* 忽略 */ } }
 }
 
-const envLabel = (tag?: string) => tag === 'prod' ? '生产环境' : tag === 'preview' ? '预览环境' : '测试环境'
+const envLabel = (tag?: string) => envTagMeta(tag).fullLabel
 
 async function onRunEvent(e: { type: string; runId: string; status?: string; message?: string; mode?: string }) {
   if (e.type !== 'result' && e.type !== 'error') return
   // 刷新数据，保证任何页面看到的记录都是最新的。
-  store.refreshRuns(); store.refreshReleases(); store.refreshTargets()
+  store.invalidate(['runs','releases','targets'])
   let run = store.runs.find(r => r.id === e.runId)
   if (!run) {
     try { await store.refreshRuns(); run = store.runs.find(r => r.id === e.runId) } catch { /* 忽略 */ }

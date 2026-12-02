@@ -44,7 +44,7 @@ async function deleteProject(p: { id: string; name: string }) {
   deletingId.value = p.id
   try {
     await api.deleteProject(p.id)
-    await store.refreshProjects(); await store.refreshTargets(); await store.refreshRuns(); await store.refreshReleases()
+    await store.refreshAfterCascadeDelete()
     deletingId.value = ''
   } catch (e:any) { alert(String(e?.message || e)); deletingId.value = '' }
 }

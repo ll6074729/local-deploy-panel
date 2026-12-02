@@ -65,23 +65,7 @@ pub fn save_target(state: State<'_, AppState>, target: Value) -> Result<Target, 
 #[tauri::command]
 pub fn delete_target(state: State<'_, AppState>, id: String) -> Result<(), String> {
     let db = state.db.lock().map_err(|e| e.to_string())?;
-    let files: Vec<String> = {
-        let mut stmt = db.prepare("SELECT artifact_path FROM release WHERE target_id=?1").map_err(|e| e.to_string())?;
-        let f = stmt.query_map(params![id], |r| r.get::<_, String>(0)).map_err(|e| e.to_string())?.flatten().collect();
-        drop(stmt);
-        f
-    };
-    for f in files { let _ = std::fs::remove_file(&f); }
-    let logs: Vec<String> = {
-        let mut stmt = db.prepare("SELECT log_path FROM deploy_run WHERE target_id=?1").map_err(|e| e.to_string())?;
-        let f = stmt.query_map(params![id], |r| r.get::<_, String>(0)).map_err(|e| e.to_string())?.flatten().collect();
-        drop(stmt);
-        f
-    };
-    for f in logs { let _ = std::fs::remove_file(&f); }
-    db.execute("DELETE FROM deploy_run WHERE target_id=?1", params![id]).map_err(|e| e.to_string())?;
-    db.execute("DELETE FROM release WHERE target_id=?1", params![id]).map_err(|e| e.to_string())?;
-    db.execute("DELETE FROM target WHERE id=?1", params![id]).map_err(|e| e.to_string())?;
+    crate::commands::common::cascade_delete_targets(&db, &[id]);
     Ok(())
 }
 

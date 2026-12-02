@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { fmtBytes, fmtTimeShort, envTagMeta } from '@/lib/format'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
@@ -17,8 +18,8 @@ const projectFilter = ref(''); const targetFilter = ref(''); const envFilter = r
 const selected = ref<string[]>([])
 const confirmRollback = ref<{ releaseId:string; targetId:string }|null>(null)
 
-const envLabel = (t?: string) => !t ? '测试' : t === 'prod' ? '生产' : t === 'preview' ? '预览' : t === 'test' ? '测试' : t
-const envVariant = (t?: string) => t === 'prod' ? 'warning' : t === 'preview' ? 'info' : t === 'test' ? 'success' : 'secondary'
+const envLabel = (t?: string) => envTagMeta(t).label
+const envVariant = (t?: string) => envTagMeta(t).variant
 const envOptions = computed(() => {
   const seen: string[] = []
   for (const t of store.targets) {
@@ -36,8 +37,6 @@ const rows = computed(() => store.releases.filter(r => {
          (!envFilter.value || env === envFilter.value)
 }))
 const totalBytes = computed(() => store.releases.reduce((a,r)=>a+r.sizeBytes,0))
-function fmtBytes(n:number){ if(n<1024) return n+' B'; if(n<1048576) return (n/1024).toFixed(1)+' KB'; if(n<1073741824) return (n/1048576).toFixed(1)+' MB'; return (n/1073741824).toFixed(2)+' GB' }
-function fmtTime(ts:number){ const d=new Date(ts); const pad=(x:number)=>String(x).padStart(2,'0'); return `${d.getMonth()+1}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}` }
 function pName(id:string){ return store.projectById[id]?.name || id }
 function tName(id:string){ return store.targetById[id]?.name || id }
 function isCurrent(r:any){ return store.targetById[r.targetId]?.currentReleaseId === r.id }
@@ -128,7 +127,7 @@ async function deleteSelected() {
                 </TableCell>
                 <TableCell class="col-r mono num" style="font-size:var(--t-sm)">{{ fmtBytes(r.sizeBytes) }}</TableCell>
                 <TableCell><Badge :variant="r.status==='AVAILABLE' ? 'success' : r.status==='MISSING' ? 'destructive' : 'secondary'">{{ r.status }}</Badge> <Badge :variant="(r.location||'local')==='remote' ? 'info' : 'secondary'">{{ (r.location||'local')==='remote'?'线上':'本地' }}</Badge></TableCell>
-                <TableCell class="col-r mono num" style="font-size:var(--t-sm)">{{ fmtTime(r.createdAt) }}</TableCell>
+                <TableCell class="col-r mono num" style="font-size:var(--t-sm)">{{ fmtTimeShort(r.createdAt) }}</TableCell>
                 <TableCell class="col-r">
                   <Button variant="ghost" size='sm' :disabled="isCurrent(r) || r.status!=='AVAILABLE'" @click="confirmRollback={releaseId:r.id,targetId:r.targetId}">{{ isCurrent(r)?'已在线':'回滚到此处' }}</Button>
                 </TableCell>

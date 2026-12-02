@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { fmtMs, envTagMeta, runStatusMeta } from '@/lib/format'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
@@ -41,21 +42,12 @@ const target = computed(() => run.value ? store.targetById[run.value.targetId] :
 const server = computed(() => target.value ? store.serverById[target.value.serverId] : null)
 
 const envInfo = computed(() => {
-  const tag = (target.value?.envTag || '').toLowerCase()
-  if (['prod', 'production', 'live'].includes(tag)) return { label: '生产环境', cls: 'env--prod' }
-  if (['preview'].includes(tag)) return { label: '预览环境', cls: 'env--preview' }
-  if (['test', 'testing', 'dev', 'develop'].includes(tag)) return { label: '测试环境', cls: 'env--test' }
-  if (['stage', 'staging'].includes(tag)) return { label: '预发布环境', cls: 'env--stage' }
-  return tag ? { label: tag, cls: 'env--other' } : { label: '未标注环境', cls: 'env--other' }
+  const m = envTagMeta(target.value?.envTag)
+  return { label: m.fullLabel, cls: m.cls }
 })
 
-function fmtMs(ms?: number) { if(ms==null) return ''; const s=ms/1000; return s<60?`${s.toFixed(1)}s`:`${Math.floor(s/60)}m ${Math.round(s%60)}s` }
 function statusVariant() {
-  const s = run.value?.status
-  if (s === 'SUCCESS') return { t: run.value?.type === 'rollback' ? '已回滚' : '已成功', variant: 'success' as const }
-  if (s === 'FAILED') return { t: '已失败', variant: 'destructive' as const }
-  if (s === 'ABORTED') return { t: '已中止', variant: 'warning' as const }
-  return { t: '进行中', variant: 'accent' as const }
+  return runStatusMeta(run.value?.status, run.value?.type === 'rollback')
 }
 
 const actionErr = ref('')

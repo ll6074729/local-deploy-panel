@@ -85,33 +85,8 @@ pub fn save_project(state: State<'_, AppState>, project: Value) -> Result<Projec
 #[tauri::command]
 pub fn delete_project(state: State<'_, AppState>, id: String) -> Result<(), String> {
     let db = state.db.lock().map_err(|e| e.to_string())?;
-    // 该项目所有目标
-    let target_ids: Vec<String> = {
-        let mut stmt = db.prepare("SELECT id FROM target WHERE project_id=?1").map_err(|e| e.to_string())?;
-        let ids = stmt.query_map(params![id], |r| r.get::<_, String>(0)).map_err(|e| e.to_string())?.flatten().collect();
-        drop(stmt);
-        ids
-    };
-    for tid in &target_ids {
-        // 删除该目标关联的本地版本包文件
-        let release_files: Vec<String> = {
-            let mut stmt = db.prepare("SELECT artifact_path FROM release WHERE target_id=?1").map_err(|e| e.to_string())?;
-            let files = stmt.query_map(params![tid], |r| r.get::<_, String>(0)).map_err(|e| e.to_string())?.flatten().collect();
-            drop(stmt);
-            files
-        };
-        for f in release_files { let _ = std::fs::remove_file(&f); }
-        // 删除该目标的部署日志文件与记录
-        let log_files: Vec<String> = {
-            let mut stmt = db.prepare("SELECT log_path FROM deploy_run WHERE target_id=?1").map_err(|e| e.to_string())?;
-            let files = stmt.query_map(params![tid], |r| r.get::<_, String>(0)).map_err(|e| e.to_string())?.flatten().collect();
-            drop(stmt);
-            files
-        };
-        for f in log_files { let _ = std::fs::remove_file(&f); }
-        let _ = db.execute("DELETE FROM deploy_run WHERE target_id=?1", params![tid]);
-        let _ = db.execute("DELETE FROM release WHERE target_id=?1", params![tid]);
-    }
+    let target_ids = crate::commands::common::query_id_column(&db, "SELECT id FROM target WHERE project_id=?1", &[&id]);
+    crate::commands::common::cascade_delete_targets(&db, &target_ids);
     // 目标目录本身也可能整个为空了，顺带清理该项目的版本目录
     let _ = std::fs::remove_dir_all(state.releases_dir().join(&id));
     db.execute("DELETE FROM target WHERE project_id=?1", params![id]).map_err(|e| e.to_string())?;

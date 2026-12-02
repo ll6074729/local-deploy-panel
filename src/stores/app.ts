@@ -42,6 +42,25 @@ export const useAppStore = defineStore('app', () => {
   async function refreshRuns() { runs.value = await api.listRuns(50) }
   async function refreshSettings() { settings.value = await api.getSettings() }
 
+  /** 级联删除/部署后的失效刷新：调用方声明哪些片段失效，不必记住排列组合 */
+  type StoreKind = 'projects' | 'servers' | 'targets' | 'releases' | 'runs' | 'settings'
+  const refreshers: Record<StoreKind, () => Promise<unknown>> = {
+    projects: refreshProjects,
+    servers: refreshServers,
+    targets: () => refreshTargets(),
+    releases: () => refreshReleases(),
+    runs: refreshRuns,
+    settings: refreshSettings,
+  }
+  async function invalidate(kinds: StoreKind[]) {
+    const results = await Promise.allSettled(kinds.map(k => refreshers[k]()))
+    for (const r of results) if (r.status === 'rejected') console.warn('[store] refresh failed:', r.reason)
+  }
+  /** 级联删除后的标准失效组合 */
+  async function refreshAfterCascadeDelete() {
+    await invalidate(['projects', 'targets', 'runs', 'releases'])
+  }
+
   function upsertRun(run: DeployRun) {
     const i = runs.value.findIndex(r => r.id === run.id)
     if (i >= 0) runs.value[i] = run; else runs.value.unshift(run)
@@ -49,5 +68,6 @@ export const useAppStore = defineStore('app', () => {
 
   return { projects, servers, targets, releases, runs, settings, loading, ready,
     projectById, serverById, targetById, releaseById,
-    bootstrap, refreshProjects, refreshServers, refreshTargets, refreshReleases, refreshRuns, refreshSettings, upsertRun }
+    bootstrap, refreshProjects, refreshServers, refreshTargets, refreshReleases, refreshRuns, refreshSettings,
+    invalidate, refreshAfterCascadeDelete, upsertRun }
 })

@@ -81,3 +81,26 @@ pub fn open_url(url: String) -> Result<(), String> {
     }
     Ok(())
 }
+
+use rusqlite::Connection;
+
+/// 查询一列字符串 id（级联删除等场景反复出现的模式）
+pub fn query_id_column(db: &Connection, sql: &str, params: &[&dyn rusqlite::ToSql]) -> Vec<String> {
+    let Ok(mut stmt) = db.prepare(sql) else { return vec![] };
+    let Ok(rows) = stmt.query_map(rusqlite::params_from_iter(params.iter()), |r| r.get::<_, String>(0)) else { return vec![] };
+    rows.flatten().collect()
+}
+
+/// 级联删除目标：清理其本地版本包文件、部署日志、运行记录与 release 行。
+/// 这是 delete_target / delete_sub_project / delete_project / sync 对齐的唯一实现。
+pub fn cascade_delete_targets(db: &Connection, target_ids: &[String]) {
+    for tid in target_ids {
+        let files = query_id_column(db, "SELECT artifact_path FROM release WHERE target_id=?1", &[tid]);
+        for f in files { let _ = std::fs::remove_file(&f); }
+        let logs = query_id_column(db, "SELECT log_path FROM deploy_run WHERE target_id=?1", &[tid]);
+        for f in logs { let _ = std::fs::remove_file(&f); }
+        let _ = db.execute("DELETE FROM deploy_run WHERE target_id=?1", rusqlite::params![tid]);
+        let _ = db.execute("DELETE FROM release WHERE target_id=?1", rusqlite::params![tid]);
+        let _ = db.execute("DELETE FROM target WHERE id=?1", rusqlite::params![tid]);
+    }
+}
