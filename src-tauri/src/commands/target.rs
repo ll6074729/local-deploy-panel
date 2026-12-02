@@ -3,7 +3,7 @@ use rusqlite::{params, OptionalExtension};
 use serde_json::Value;
 use tauri::State;
 
-const TARGET_COLS: &str = "id,project_id,server_id,name,remote_dir,deploy_mode,env_tag,post_commands,current_release_id,last_deploy_at,created_at,build_config,backup_location";
+const TARGET_COLS: &str = "id,project_id,server_id,name,remote_dir,deploy_mode,env_tag,post_commands,current_release_id,last_deploy_at,created_at,build_config,backup_location,sub_project_id";
 
 fn row_to_target(r: &rusqlite::Row<'_>) -> rusqlite::Result<Target> {
     let post: String = r.get(7)?;
@@ -14,6 +14,7 @@ fn row_to_target(r: &rusqlite::Row<'_>) -> rusqlite::Result<Target> {
         post_commands: serde_json::from_str(&post).unwrap_or_default(),
         build_config: serde_json::from_str(&build).unwrap_or(Value::Object(Default::default())),
         backup_location: r.get::<_, Option<String>>(12)?.unwrap_or_default(),
+        sub_project_id: r.get::<_, Option<String>>(13)?,
         current_release_id: r.get(8)?, last_deploy_at: r.get(9)?, created_at: r.get(10)?,
     })
 }
@@ -52,10 +53,10 @@ pub fn save_target(state: State<'_, AppState>, target: Value) -> Result<Target, 
     let exists: Option<String> = db.query_row("SELECT id FROM server WHERE id=?1", params![t.server_id], |r| r.get(0)).optional().map_err(|e| e.to_string())?;
     if exists.is_none() { return Err("LDP-0603: 所选服务器不存在".into()); }
     db.execute(
-        "INSERT INTO target(id,project_id,server_id,name,remote_dir,deploy_mode,env_tag,post_commands,current_release_id,last_deploy_at,created_at,build_config,backup_location)
-         VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)
-         ON CONFLICT(id) DO UPDATE SET project_id=excluded.project_id,server_id=excluded.server_id,name=excluded.name,remote_dir=excluded.remote_dir,deploy_mode=excluded.deploy_mode,env_tag=excluded.env_tag,post_commands=excluded.post_commands,build_config=excluded.build_config,backup_location=excluded.backup_location",
-        params![t.id, t.project_id, t.server_id, t.name, t.remote_dir, t.deploy_mode, t.env_tag, serde_json::to_string(&t.post_commands).unwrap_or("[]".into()), t.current_release_id, t.last_deploy_at, t.created_at, serde_json::to_string(&t.build_config).unwrap_or("{}".into()), t.backup_location],
+        "INSERT INTO target(id,project_id,server_id,name,remote_dir,deploy_mode,env_tag,post_commands,current_release_id,last_deploy_at,created_at,build_config,backup_location,sub_project_id)
+         VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)
+         ON CONFLICT(id) DO UPDATE SET project_id=excluded.project_id,server_id=excluded.server_id,name=excluded.name,remote_dir=excluded.remote_dir,deploy_mode=excluded.deploy_mode,env_tag=excluded.env_tag,post_commands=excluded.post_commands,build_config=excluded.build_config,backup_location=excluded.backup_location,sub_project_id=excluded.sub_project_id",
+        params![t.id, t.project_id, t.server_id, t.name, t.remote_dir, t.deploy_mode, t.env_tag, serde_json::to_string(&t.post_commands).unwrap_or("[]".into()), t.current_release_id, t.last_deploy_at, t.created_at, serde_json::to_string(&t.build_config).unwrap_or("{}".into()), t.backup_location, t.sub_project_id],
     ).map_err(|e| e.to_string())?;
     Ok(t)
 }

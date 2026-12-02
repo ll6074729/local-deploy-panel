@@ -7,7 +7,7 @@ use std::{fs, io::Write, path::{Path, PathBuf}, process::Stdio, time::Instant};
 use tauri::{AppHandle, Emitter, Manager};
 use tokio::{io::{AsyncBufReadExt, BufReader}, process::Command, sync::watch};
 
-use crate::{db::{new_id, now_ms}, models::{effective_build, DeployRun, LdpEvent, Project, Release, Server, Settings, Target}, state::{AppState, RunHandle}};
+use crate::{db::{new_id, now_ms}, models::{effective_build, DeployRun, LdpEvent, Project, Release, Server, Settings, SubProject, Target}, state::{AppState, RunHandle}};
 
 #[derive(Clone)]
 pub(crate) struct Ctx {
@@ -17,6 +17,7 @@ pub(crate) struct Ctx {
     project: Project,
     server: Server,
     target: Target,
+    sub: Option<SubProject>,
     settings: Settings,
     abort_rx: watch::Receiver<bool>,
     log_file: PathBuf,
@@ -83,10 +84,10 @@ fn load_server(db: &rusqlite::Connection, id: &str) -> Result<Server> {
     }).context("server not found")
 }
 fn load_target(db: &rusqlite::Connection, id: &str) -> Result<Target> {
-    db.query_row("SELECT id,project_id,server_id,name,remote_dir,deploy_mode,env_tag,post_commands,current_release_id,last_deploy_at,created_at,build_config,backup_location FROM target WHERE id=?1", params![id], |r| {
+    db.query_row("SELECT id,project_id,server_id,name,remote_dir,deploy_mode,env_tag,post_commands,current_release_id,last_deploy_at,created_at,build_config,backup_location,sub_project_id FROM target WHERE id=?1", params![id], |r| {
         let pc: String = r.get(7)?;
         let bc: String = r.get(11)?;
-        Ok(Target { id:r.get(0)?, project_id:r.get(1)?, server_id:r.get(2)?, name:r.get(3)?, remote_dir:r.get(4)?, deploy_mode:r.get(5)?, env_tag:r.get(6)?, post_commands: serde_json::from_str(&pc).unwrap_or_default(), build_config: serde_json::from_str(&bc).unwrap_or(json!({})), backup_location: r.get::<_,Option<String>>(12)?.unwrap_or_default(), current_release_id:r.get(8)?, last_deploy_at:r.get(9)?, created_at:r.get(10)? })
+        Ok(Target { id:r.get(0)?, project_id:r.get(1)?, server_id:r.get(2)?, name:r.get(3)?, remote_dir:r.get(4)?, deploy_mode:r.get(5)?, env_tag:r.get(6)?, post_commands: serde_json::from_str(&pc).unwrap_or_default(), build_config: serde_json::from_str(&bc).unwrap_or(json!({})), backup_location: r.get::<_,Option<String>>(12)?.unwrap_or_default(), sub_project_id: r.get::<_,Option<String>>(13)?, current_release_id:r.get(8)?, last_deploy_at:r.get(9)?, created_at:r.get(10)? })
     }).context("target not found")
 }
 
@@ -195,7 +196,19 @@ async fn execute(app: AppHandle, state: &AppState, run_id: String, is_rollback: 
         let mut runs = state.runs.lock().await;
         runs.insert(run_id.clone(), RunHandle { abort: abort_tx });
     }
-    let ctx = Ctx { app: app.clone(), app_dir: state.app_dir.clone(), run: run.clone(), project, server, target, settings, abort_rx, log_file, caches_dir: state.caches_dir() };
+        let sub: Option<SubProject> = match &target.sub_project_id {
+        Some(sid) => {
+            let db = state.db.lock().map_err(|e| anyhow!(e.to_string()))?;
+            db.query_row("SELECT id,project_id,path,name,stack_type,build_config,infer_result,created_at FROM sub_project WHERE id=?1", params![sid], |r| {
+                let stack_type: String = r.get(4)?; let bc: String = r.get(5)?; let ir: Option<String> = r.get(6)?;
+                Ok(SubProject { id:r.get(0)?, project_id:r.get(1)?, path:r.get(2)?, name:r.get(3)?, stack_type,
+                    build_config: serde_json::from_str(&bc).unwrap_or(json!({})),
+                    infer_result: ir.and_then(|s| serde_json::from_str(&s).ok()), created_at:r.get(7)? })
+            }).ok()
+        }
+        None => None,
+    };
+    let ctx = Ctx { app: app.clone(), app_dir: state.app_dir.clone(), run: run.clone(), project, server, target, sub, settings, abort_rx, log_file, caches_dir: state.caches_dir() };
     let mut steps = init_steps();
 
     let result = run_pipeline(&ctx, &mut steps, is_rollback, rollback_release_id, skip_build).await;
@@ -367,7 +380,7 @@ fn cleanup_old_releases(ctx: &Ctx) -> Result<()> {
 }
 
 async fn run_build(ctx: &Ctx) -> Result<()> {
-    let eff = effective_build(&ctx.project, Some(&ctx.target));
+    let eff = effective_build(&ctx.project, ctx.sub.as_ref(), Some(&ctx.target));
     let cwd = &ctx.project.root_path;
 
     if eff.install_cmd.is_empty() {
@@ -479,7 +492,7 @@ fn safe_component(name: &str) -> Option<String> {
 }
 
 fn pack_artifact(ctx: &Ctx) -> Result<(PathBuf, String)> {
-    let eff = effective_build(&ctx.project, Some(&ctx.target));
+    let eff = effective_build(&ctx.project, ctx.sub.as_ref(), Some(&ctx.target));
     let artifact_rel = eff.artifact_path.trim();
     if artifact_rel.is_empty() {
         return Err(anyhow!("LDP-0204: 请先配置产物路径（如 dist），可在项目详情中重新识别或手动填写"));
@@ -500,7 +513,12 @@ fn pack_artifact(ctx: &Ctx) -> Result<(PathBuf, String)> {
         _ => "测试",
     };
     let project_dir = safe_component(&ctx.project.name).unwrap_or_else(|| ctx.project.id.clone());
-    let releases_dir = releases_base.join(&date).join(&project_dir).join(env_label);
+    let releases_dir = if let Some(sub) = &ctx.sub {
+        let sub_dir = safe_component(&sub.name).unwrap_or_else(|| sub.path.split('/').filter(|p| !p.is_empty()).next_back().unwrap_or("sub").to_string());
+        releases_base.join(&date).join(&project_dir).join(sub_dir).join(env_label)
+    } else {
+        releases_base.join(&date).join(&project_dir).join(env_label)
+    };
     fs::create_dir_all(&releases_dir)?;
     let version = chrono::Local::now().format("%Y%m%d-%H%M%S").to_string();
     let out = releases_dir.join(format!("{version}.tar.gz"));

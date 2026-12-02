@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
-import type { Project, Server, Target, Release, DeployRun, Settings, LdpEvent, InferResult, BuildOption } from '../types'
+import type { Project, Server, Target, Release, DeployRun, Settings, LdpEvent, InferResult, BuildOption, SubProject } from '../types'
 
 const isTauri = () => typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
 
@@ -18,7 +18,11 @@ export const api = {
   saveProject: (project: Partial<Project>) => call<Project>('save_project', { project }),
   deleteProject: (id: string) => call<void>('delete_project', { id }),
   inferProject: (rootPath: string) => call<InferResult>('infer_project', { rootPath }),
-  previewCommands: (project: Partial<Project>, target?: Partial<Target>) => call<string[]>('preview_commands', { project, target: target ?? null }),
+  previewCommands: (project: Partial<Project>, sub?: Partial<SubProject> | null, target?: Partial<Target>) => call<string[]>('preview_commands', { project, sub: sub ?? null, target: target ?? null }),
+  listSubProjects: (projectId: string) => call<SubProject[]>('list_sub_projects', { projectId }),
+  saveSubProject: (sub: Partial<SubProject>) => call<SubProject>('save_sub_project', { sub }),
+  deleteSubProject: (id: string) => call<void>('delete_sub_project', { id }),
+  syncSubProjects: (projectId: string) => call<SubProject[]>('sync_sub_projects', { projectId }),
   listBuildCommands: (rootPath: string) => call<BuildOption[]>('list_build_commands', { rootPath }),
 
   listServers: () => call<Server[]>('list_servers'),

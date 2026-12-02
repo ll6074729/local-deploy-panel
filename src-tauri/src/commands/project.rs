@@ -125,13 +125,17 @@ pub fn infer_project(root_path: String) -> Result<Value, String> {
 }
 
 #[tauri::command]
-pub fn preview_commands(project: Value, target: Option<Value>) -> Result<Vec<String>, String> {
+pub fn preview_commands(project: Value, sub: Option<Value>, target: Option<Value>) -> Result<Vec<String>, String> {
     let p: Project = serde_json::from_value(project).map_err(|e| e.to_string())?;
+    let s: Option<crate::models::SubProject> = sub
+        .map(|v| serde_json::from_value(v))
+        .transpose()
+        .map_err(|e| e.to_string())?;
     let t: Option<crate::models::Target> = target
         .map(|v| serde_json::from_value(v))
         .transpose()
         .map_err(|e| e.to_string())?;
-    Ok(infer::preview_commands(&p, t.as_ref()))
+    Ok(infer::preview_commands(&p, s.as_ref(), t.as_ref()))
 }
 
 #[tauri::command]

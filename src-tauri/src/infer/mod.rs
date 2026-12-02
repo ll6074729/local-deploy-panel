@@ -2,7 +2,7 @@ use anyhow::Result;
 use regex::Regex;
 use serde_json::{json, Value};
 use std::{fs, path::{Path, PathBuf}};
-use crate::models::{effective_build, BuildOption, Project, Target};
+use crate::models::{effective_build, BuildOption, Project, SubProject, Target};
 
 pub fn infer_project(root: &str) -> Result<Value> {
     let root = Path::new(root);
@@ -321,11 +321,14 @@ fn infer_commands(stack: &str, pm: &str, files: &[String], pkg: Option<&Value>, 
     }
 }
 
-pub fn preview_commands(p: &Project, t: Option<&Target>) -> Vec<String> {
-    let eff = effective_build(p, t);
+pub fn preview_commands(p: &Project, sub: Option<&SubProject>, t: Option<&Target>) -> Vec<String> {
+    let eff = effective_build(p, sub, t);
     let mut cmds = vec![];
     let dir = &p.root_path;
     cmds.push(format!("# 工作目录: {dir}"));
+    if let Some(s) = sub {
+        cmds.push(format!("# 子项目: {} ({} → {})", s.name, s.stack_type, s.path));
+    }
     if let Some(t) = t {
         cmds.push(format!("# 目标: {} ({})", t.name, t.env_tag));
     }

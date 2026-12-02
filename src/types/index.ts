@@ -8,6 +8,8 @@ export interface TargetBuildConfig {
   installCmd?: string;
   buildCmd?: string;
   artifactPath?: string;
+  packageManager?: string;
+  runInstall?: boolean;
 }
 
 export interface BuildOption {
@@ -52,10 +54,18 @@ export interface Server {
   lastTestAt?: number; lastTestOk?: boolean; createdAt: number;
 }
 
+export interface SubProject {
+  id: string; projectId: string; path: string; name: string;
+  stackType: StackType; buildConfig: TargetBuildConfig & Record<string, unknown>;
+  inferResult?: InferResult; createdAt: number;
+}
+
 export interface Target {
   id: string; projectId: string; serverId: string; name: string; remoteDir: string;
   deployMode: DeployMode; envTag: EnvTag | string; postCommands: PostCommand[]; buildConfig?: TargetBuildConfig;
   backupLocation?: '' | BackupLocation;
+  /** 所属子项目（null/undefined 表示直接属于项目根目录） */
+  subProjectId?: string | null;
   currentReleaseId?: string; lastDeployAt?: number; createdAt: number;
 }
 

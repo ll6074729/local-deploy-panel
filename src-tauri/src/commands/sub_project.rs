@@ -1,0 +1,253 @@
+use std::fs;
+use crate::{db::{new_id, now_ms}, infer, models::SubProject, state::AppState};
+use rusqlite::{params, OptionalExtension};
+use serde_json::{json, Value};
+use tauri::State;
+
+const SUB_COLS: &str = "id,project_id,path,name,stack_type,build_config,infer_result,created_at";
+
+fn row_to_sub(r: &rusqlite::Row<'_>) -> rusqlite::Result<SubProject> {
+    let stack_type: String = r.get(4)?;
+    let bc: String = r.get(5)?;
+    let ir: Option<String> = r.get(6)?;
+    Ok(SubProject {
+        id: r.get(0)?, project_id: r.get(1)?, path: r.get(2)?, name: r.get(3)?,
+        stack_type,
+        build_config: serde_json::from_str(&bc).unwrap_or(Value::Object(Default::default())),
+        infer_result: ir.and_then(|s| serde_json::from_str(&s).ok()),
+        created_at: r.get(7)?,
+    })
+}
+
+#[tauri::command]
+pub fn list_sub_projects(state: State<'_, AppState>, project_id: String) -> Result<Vec<SubProject>, String> {
+    let db = state.db.lock().map_err(|e| e.to_string())?;
+    let mut stmt = db.prepare(&format!("SELECT {SUB_COLS} FROM sub_project WHERE project_id=?1 ORDER BY path")).map_err(|e| e.to_string())?;
+    let rows = stmt.query_map(params![project_id], row_to_target_mapper()).map_err(|e| e.to_string())?;
+    Ok(rows.flatten().collect())
+}
+
+fn row_to_target_mapper() -> impl FnMut(&rusqlite::Row<'_>) -> rusqlite::Result<SubProject> {
+    row_to_sub
+}
+
+#[tauri::command]
+pub fn save_sub_project(state: State<'_, AppState>, sub: Value) -> Result<SubProject, String> {
+    let mut s: SubProject = serde_json::from_value(sub).map_err(|e| e.to_string())?;
+    if s.id.is_empty() { s.id = new_id("sub"); }
+    if s.created_at == 0 { s.created_at = now_ms(); }
+    s.path = s.path.trim().trim_matches('/').to_string();
+    if s.path.is_empty() { return Err("子项目路径不能为空".into()); }
+    if s.name.trim().is_empty() {
+        s.name = s.path.split('/').filter(|p| !p.is_empty()).next_back().map(|p| p.to_string()).unwrap_or_else(|| s.path.clone());
+    }
+    if s.stack_type.is_empty() { s.stack_type = "unknown".into(); }
+    let db = state.db.lock().map_err(|e| e.to_string())?;
+    db.execute(
+        &format!("INSERT INTO sub_project({SUB_COLS}) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)
+         ON CONFLICT(project_id, path) DO UPDATE SET name=excluded.name,stack_type=excluded.stack_type,build_config=excluded.build_config,infer_result=excluded.infer_result"),
+        params![s.id, s.project_id, s.path, s.name, s.stack_type, serde_json::to_string(&s.build_config).unwrap(), s.infer_result.as_ref().map(|v| serde_json::to_string(v).unwrap()), s.created_at],
+    ).map_err(|e| format!("保存子项目失败: {e}"))?;
+    // 冲突更新后 id 可能仍是旧行的，读回实际行
+    let id: String = db.query_row("SELECT id FROM sub_project WHERE project_id=?1 AND path=?2", params![s.project_id, s.path], |r| r.get(0)).map_err(|e| e.to_string())?;
+    s.id = id;
+    Ok(s)
+}
+
+/// 删除子项目（连同其下的目标、版本包文件、运行记录与日志）
+#[tauri::command]
+pub fn delete_sub_project(state: State<'_, AppState>, id: String) -> Result<(), String> {
+    let db = state.db.lock().map_err(|e| e.to_string())?;
+    let (project_id, path): (String, String) = db.query_row("SELECT project_id,path FROM sub_project WHERE id=?1", params![id], |r| Ok((r.get(0)?, r.get(1)?))).optional()
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| "子项目不存在".to_string())?;
+    // 关联目标
+    let target_ids: Vec<String> = {
+        let mut stmt = db.prepare("SELECT id FROM target WHERE sub_project_id=?1").map_err(|e| e.to_string())?;
+        let ids = stmt.query_map(params![id], |r| r.get::<_, String>(0)).map_err(|e| e.to_string())?.flatten().collect();
+        drop(stmt);
+        ids
+    };
+    for tid in target_ids {
+        let files: Vec<String> = {
+            let mut stmt = db.prepare("SELECT artifact_path FROM release WHERE target_id=?1").map_err(|e| e.to_string())?;
+            let f = stmt.query_map(params![tid], |r| r.get::<_, String>(0)).map_err(|e| e.to_string())?.flatten().collect();
+            drop(stmt);
+            f
+        };
+        for f in files { let _ = std::fs::remove_file(&f); }
+        let logs: Vec<String> = {
+            let mut stmt = db.prepare("SELECT log_path FROM deploy_run WHERE target_id=?1").map_err(|e| e.to_string())?;
+            let f = stmt.query_map(params![tid], |r| r.get::<_, String>(0)).map_err(|e| e.to_string())?.flatten().collect();
+            drop(stmt);
+            f
+        };
+        for f in logs { let _ = std::fs::remove_file(&f); }
+        let _ = db.execute("DELETE FROM deploy_run WHERE target_id=?1", params![tid]);
+        let _ = db.execute("DELETE FROM release WHERE target_id=?1", params![tid]);
+        let _ = db.execute("DELETE FROM target WHERE id=?1", params![tid]);
+    }
+    let _ = db.execute("DELETE FROM sub_project WHERE id=?1", params![id]);
+    let _ = project_id; let _ = path;
+    Ok(())
+}
+
+/// 扫描项目根目录，把候选子目录同步为子项目（存在则更新，不删除手工数据；被移除的候选保留不动）。
+/// 单项目布局时清空子项目列表。
+#[tauri::command]
+pub fn sync_sub_projects(state: State<'_, AppState>, project_id: String) -> Result<Vec<SubProject>, String> {
+    let root_path: String = {
+        let db = state.db.lock().map_err(|e| e.to_string())?;
+        db.query_row("SELECT root_path FROM project WHERE id=?1", params![project_id], |r| r.get(0)).map_err(|e| e.to_string())?
+    };
+    let collected = collect_sub_candidates(&root_path);
+
+    let mut saved = Vec::new();
+    for c in collected.iter() {
+        let sub = json!({
+            "projectId": project_id,
+            "path": c["path"],
+            "name": c["name"],
+            "stackType": c["stack"],
+            "buildConfig": {
+                "installCmd": c["installCmd"],
+                "buildCmd": c["buildCmd"],
+                "artifactPath": c["artifactPath"],
+                "packageManager": c["packageManager"],
+            },
+            "inferResult": c["infer"],
+        });
+        let s: SubProject = serde_json::from_value(sub).map_err(|e| e.to_string())?;
+        saved.push(save_sub_project_inner(&state, s)?);
+    }
+    // 单项目布局：清空子项目
+    if collected.is_empty() {
+        let db = state.db.lock().map_err(|e| e.to_string())?;
+        db.execute("DELETE FROM sub_project WHERE project_id=?1", params![project_id]).map_err(|e| e.to_string())?;
+    }
+    let db = state.db.lock().map_err(|e| e.to_string())?;
+    let mut stmt = db.prepare(&format!("SELECT {SUB_COLS} FROM sub_project WHERE project_id=?1 ORDER BY path")).map_err(|e| e.to_string())?;
+    let rows = stmt.query_map(params![project_id], row_to_target_mapper()).map_err(|e| e.to_string())?;
+    Ok(rows.flatten().collect())
+}
+
+fn save_sub_project_inner(state: &State<'_, AppState>, s: SubProject) -> Result<SubProject, String> {
+    let v = serde_json::to_value(s).map_err(|e| e.to_string())?;
+    save_sub_project(state.clone(), v)
+}
+
+/// 递归收集子项目候选：候选本身是 monorepo/multi 时继续展开其内部子包，
+/// 同时把 monorepo 根自身也作为一个候选（可用根命令构建）。
+fn collect_sub_candidates(root: &str) -> Vec<Value> {
+    let mut out: Vec<Value> = Vec::new();
+    let mut visited: Vec<String> = Vec::new();
+    walk_candidates(root, "", 0, &mut out, &mut visited);
+    out.sort_by(|a, b| a["path"].as_str().unwrap_or("").cmp(b["path"].as_str().unwrap_or("")));
+    out
+}
+
+fn walk_candidates(root: &str, prefix: &str, depth: usize, out: &mut Vec<Value>, visited: &mut Vec<String>) {
+    if depth > 2 { return; }
+    let dir = if prefix.is_empty() { root.to_string() } else { format!("{root}/{}", prefix.trim_matches('/')) };
+    if visited.contains(&dir) { return; }
+    visited.push(dir.clone());
+    let Ok(inf) = infer::infer_project(&dir) else { return };
+    let layout = inf.get("layout").and_then(|v| v.as_str()).unwrap_or("single").to_string();
+    let candidates = inf.get("candidates").and_then(|v| v.as_array().cloned()).unwrap_or_default();
+
+    let is_root_deployable = !dir_is_empty_project_root(&inf);
+    if layout != "single" {
+        // monorepo 根自身也作为可部署子项目（可用根命令构建）
+        if is_root_deployable {
+            if let Some(c) = candidate_with_infer(root, prefix, &inf) { out.push(c); }
+        }
+        for c in candidates {
+            let rel = c["path"].as_str().unwrap_or("").to_string();
+            if rel.is_empty() { continue; }
+            let next_prefix = if prefix.is_empty() { rel.clone() } else { format!("{}/{}", prefix.trim_matches('/'), rel) };
+            walk_candidates(root, &next_prefix, depth + 1, out, visited);
+        }
+    } else {
+        // single：只有当前目录确实是个项目时才算候选（prefix 为空表示项目根，跳过）
+        if !prefix.is_empty() {
+            if let Some(c) = candidate_with_infer(root, prefix, &inf) { out.push(c); }
+        }
+    }
+}
+
+fn dir_is_empty_project_root(inf: &Value) -> bool {
+    let stack = inf.get("stack").and_then(|v| v.as_str()).unwrap_or("unknown");
+    let conf = inf.get("confidence").and_then(|v| v.as_str()).unwrap_or("low");
+    stack == "unknown" && conf == "low"
+}
+
+/// 为指定相对路径生成候选 JSON（含该目录自己的推断配置）
+fn candidate_with_infer(root: &str, prefix: &str, inf: &Value) -> Option<Value> {
+    if prefix.is_empty() { return None; }
+    let dir = format!("{root}/{}", prefix.trim_matches('/'));
+    let name = prefix.split('/').filter(|p| !p.is_empty()).next_back()?.to_string();
+    let pkg = std::fs::read_to_string(format!("{dir}/package.json")).ok()
+        .and_then(|s| serde_json::from_str::<Value>(&s).ok());
+    let pkg = pkg.unwrap_or(Value::Object(Default::default()));
+    let scripts = pkg.get("scripts").and_then(|s| s.as_object()).cloned().unwrap_or_default();
+    let build_script = scripts.keys().find(|k| k.as_str() == "build").cloned();
+    let pm = inf.get("packageManager").and_then(|v| v.get("value")).and_then(|v| v.as_str()).unwrap_or("npm").to_string();
+    let install = inf.get("installCmd").and_then(|v| v.get("value")).and_then(|v| v.as_str()).unwrap_or("").to_string();
+    let build = if scripts.contains_key("build") { format!("{pm} run {}", build_script.unwrap_or_else(|| "build".into())) } else { String::new() };
+    let artifact = inf.get("artifactPath").and_then(|v| v.get("value")).and_then(|v| v.as_str()).unwrap_or("").to_string();
+    Some(json!({
+        "path": prefix.trim_matches('/'),
+        "name": name,
+        "stack": inf.get("stack").and_then(|v| v.as_str()).unwrap_or("unknown"),
+        "installCmd": install,
+        "buildCmd": build,
+        "artifactPath": artifact,
+        "packageManager": pm,
+        "infer": inf,
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn admin1_like_structure() {
+        let dir = std::env::temp_dir().join("ldp-test-admin1");
+        let _ = std::fs::remove_dir_all(&dir);
+        // backend-admin：monorepo（pnpm workspace）
+        std::fs::create_dir_all(dir.join("backend-admin/packages/web-ele")).unwrap();
+        std::fs::create_dir_all(dir.join("backend-admin/internal/lint-configs")).unwrap();
+        std::fs::write(dir.join("backend-admin/pnpm-workspace.yaml"), "packages:\n  - 'internal/*'\n  - 'packages/*'\n").unwrap();
+        std::fs::write(dir.join("backend-admin/package.json"), r#"{"name":"vben-admin-monorepo","scripts":{"build":"turbo run build","build:ele":"pnpm build web-ele"}}"#).unwrap();
+        std::fs::write(dir.join("backend-admin/pnpm-lock.yaml"), "").unwrap();
+        std::fs::write(dir.join("backend-admin/packages/web-ele/package.json"), r#"{"dependencies":{"vue":"^3"},"scripts":{"build":"vite build"}}"#).unwrap();
+        std::fs::write(dir.join("backend-admin/packages/web-ele/vite.config.ts"), "export default {}").unwrap();
+        std::fs::write(dir.join("backend-admin/internal/lint-configs/package.json"), r#"{"private":true}"#).unwrap();
+        // 两个独立后端
+        for n in ["backend-admin-api", "backend-xcx-api"] {
+            std::fs::create_dir_all(dir.join(n)).unwrap();
+            std::fs::write(dir.join(format!("{n}/package.json")), r#"{"scripts":{"build":"nest build"}}"#).unwrap();
+        }
+        // 小程序
+        std::fs::create_dir_all(dir.join("love-xcx")).unwrap();
+        std::fs::write(dir.join("love-xcx/package.json"), r#"{"scripts":{"build:h5":"uni build"}}"#).unwrap();
+
+        let subs = collect_sub_candidates(dir.to_str().unwrap());
+        let paths: Vec<String> = subs.iter().map(|s| s["path"].as_str().unwrap_or("").to_string()).collect();
+        // 单项目 3 个 + monorepo 根 1 个 + 其子包 2 个（web-ele + lint-configs）
+        assert!(paths.contains(&"backend-admin-api".to_string()), "{paths:?}");
+        assert!(paths.contains(&"backend-xcx-api".to_string()), "{paths:?}");
+        assert!(paths.contains(&"love-xcx".to_string()), "{paths:?}");
+        assert!(paths.contains(&"backend-admin".to_string()), "{paths:?}");
+        assert!(paths.contains(&"backend-admin/packages/web-ele".to_string()), "{paths:?}");
+        assert!(paths.contains(&"backend-admin/internal/lint-configs".to_string()), "{paths:?}");
+        // vue 子包推断正确
+        let web = subs.iter().find(|s| s["path"] == "backend-admin/packages/web-ele").unwrap();
+        assert_eq!(web["stack"], "vue");
+        assert_eq!(web["artifactPath"], "dist");
+        // monorepo 根可部署（有 build 脚本）
+        let root = subs.iter().find(|s| s["path"] == "backend-admin").unwrap();
+        assert_eq!(root["buildCmd"], "pnpm run build");
+    }
+}

@@ -4,7 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { useAppStore } from '../stores/app'
 import { useToastStore } from '../stores/toast'
 import { api } from '../lib/api'
-import type { Project, Target, InferResult, BuildOption, TargetBuildConfig, DeployRun, Release } from '../types'
+import type { Project, Target, InferResult, BuildOption, TargetBuildConfig, DeployRun, Release, SubProject } from '../types'
 
 const route = useRoute(); const router = useRouter(); const store = useAppStore(); const toast = useToastStore()
 const id = computed(() => route.params.id as string)
@@ -18,6 +18,18 @@ const editingTarget = ref<Partial<Target> | null>(null)
 const editBuild = ref<TargetBuildConfig>({ installMode: 'inherit', installCmd: '', buildCmd: '', artifactPath: '' })
 const preview = ref<string[] | null>(null)
 
+// ---- 子项目 ----
+const subProjects = ref<SubProject[]>([])
+const selectedSubId = ref('')
+const selectedSub = computed(() => subProjects.value.find(s => s.id === selectedSubId.value) || null)
+const hasSubs = computed(() => subProjects.value.length > 0)
+const subFullPath = computed(() => {
+  const base = (project.value?.rootPath || '').replace(/\/+$/, '')
+  return selectedSub.value ? `${base}/${selectedSub.value.path}` : base
+})
+// 当前编辑的构建配置：有子项目时绑定子项目，否则绑定项目根
+const bf = computed(() => (hasSubs.value ? selectedSub.value?.buildConfig : project.value?.buildConfig) as TargetBuildConfig | undefined)
+
 const serverOptions = computed(() => store.servers)
 const serverName = (sid: string) => store.serverById[sid]?.name || sid
 
@@ -26,6 +38,7 @@ const envBadge = (t?: string) => t === 'prod' ? 'badge--warning' : t === 'previe
 
 const buildOptions = ref<BuildOption[]>([])
 const loadingBuildOptions = ref(false)
+const targetsInView = computed(() => hasSubs.value ? targets.value.filter(t => t.subProjectId === selectedSubId.value) : targets.value)
 
 // 历史项目根目录，供下拉选择；也可手填
 const recentRoots = computed(() => {
@@ -56,14 +69,27 @@ async function load() {
     await store.refreshServers()
     targets.value = await api.listTargets(id.value)
     if (project.value?.inferResult) infer.value = project.value.inferResult
+    subProjects.value = await api.listSubProjects(id.value)
+    // 多项目/monorepo 目录：自动同步子项目列表
+    if (project.value && (infer.value?.layout || 'single') !== 'single' && !subProjects.value.length) {
+      try {
+        subProjects.value = await api.syncSubProjects(id.value)
+        await store.refreshProjects()
+      } catch { /* 忽略 */ }
+    }
+    if (subProjects.value.length && !selectedSubId.value) selectedSubId.value = subProjects.value[0].id
+    if (selectedSubId.value && !subProjects.value.some(s => s.id === selectedSubId.value)) {
+      selectedSubId.value = subProjects.value[0]?.id || ''
+    }
     await loadBuildOptions()
   } catch(e:any) { loadErr.value = String(e?.message || e) }
 }
 
 async function loadBuildOptions() {
-  if (!project.value?.rootPath) return
+  const path = hasSubs.value ? subFullPath.value : project.value?.rootPath
+  if (!path) return
   loadingBuildOptions.value = true
-  try { buildOptions.value = await api.listBuildCommands(project.value.rootPath) }
+  try { buildOptions.value = await api.listBuildCommands(path) }
   catch { buildOptions.value = [] }
   finally { loadingBuildOptions.value = false }
 }
@@ -80,35 +106,106 @@ function pickProjectBuild(cmd: string) {
   }
 }
 
-// ---- monorepo / 多项目子包选择 ----
+function pickTargetBuild(cmd: string) {
+  editBuild.value.buildCmd = cmd
+}
+
 const layout = computed(() => infer.value?.layout || 'single')
 const candidates = computed(() => infer.value?.candidates || [])
-function candidateFullPath(c: { path: string }) {
-  return `${(project.value?.rootPath || '').replace(/\/+$/, '')}/${c.path}`
-}
-async function chooseSubProject(c: { path: string }) {
+
+// ---- 子项目管理 ----
+const syncSubs = ref(false)
+async function syncSubProjects() {
   if (!project.value) return
-  const newRoot = candidateFullPath(c)
+  syncSubs.value = true
   saveErr.value = ''
   try {
-    const inf = await api.inferProject(newRoot)
-    project.value.rootPath = newRoot
-    project.value.stackType = inf.stack
-    project.value.buildConfig.installCmd = inf.installCmd?.value || project.value.buildConfig.installCmd
-    project.value.buildConfig.buildCmd = inf.buildCmd?.value || project.value.buildConfig.buildCmd
-    project.value.buildConfig.artifactPath = inf.artifactPath?.value || project.value.buildConfig.artifactPath
-    project.value.buildConfig.packageManager = inf.packageManager?.value
-    project.value.inferResult = inf
-    infer.value = inf
-    project.value = await api.saveProject(project.value)
+    subProjects.value = await api.syncSubProjects(project.value.id)
+    if (subProjects.value.length && !subProjects.value.some(s => s.id === selectedSubId.value)) {
+      selectedSubId.value = subProjects.value[0].id
+    }
     await store.refreshProjects()
+    await loadBuildOptions()
+    toast.push('success', '子项目已同步', `共 ${subProjects.value.length} 个`)
+  } catch (e:any) { saveErr.value = String(e?.message || e) }
+  finally { syncSubs.value = false }
+}
+
+async function addSubByPath() {
+  if (!project.value) return
+  const rel = window.prompt('输入子目录相对路径（可包含多级，如 backend-admin/packages/web）')
+  if (!rel) return
+  const path = rel.trim().replace(/^\/+|\/+$/g, '')
+  if (!path) return
+  saveErr.value = ''
+  try {
+    const full = `${project.value.rootPath.replace(/\/+$/, '')}/${path}`
+    const inf = await api.inferProject(full)
+    await api.saveSubProject({
+      projectId: project.value.id, path, name: path.split('/').filter(Boolean).pop() || path,
+      stackType: inf.stack,
+      buildConfig: {
+        installCmd: inf.installCmd?.value || '', buildCmd: inf.buildCmd?.value || '',
+        artifactPath: inf.artifactPath?.value || '', packageManager: inf.packageManager?.value,
+        runInstall: true,
+      },
+      inferResult: inf,
+    })
     await load()
-    toast.push('success', '已切换部署根目录', newRoot)
+    toast.push('success', '子项目已添加', path)
   } catch (e:any) { saveErr.value = String(e?.message || e) }
 }
 
-function pickTargetBuild(cmd: string) {
-  editBuild.value.buildCmd = cmd
+async function removeSub(id: string) {
+  if (!confirm('删除该子项目？将同时删除它名下的目标、版本包与运行记录（服务器不受影响）。')) return
+  try {
+    await api.deleteSubProject(id)
+    if (selectedSubId.value === id) selectedSubId.value = ''
+    await load()
+    toast.push('info', '子项目已删除')
+  } catch (e:any) { saveErr.value = String(e?.message || e) }
+}
+
+async function reinferSub() {
+  const sub = selectedSub.value
+  if (!project.value || !sub) return
+  inferring.value = true
+  saveErr.value = ''
+  try {
+    const inf = await api.inferProject(subFullPath.value)
+    sub.stackType = inf.stack
+    sub.buildConfig.installCmd = inf.installCmd?.value || sub.buildConfig.installCmd
+    sub.buildConfig.buildCmd = inf.buildCmd?.value || sub.buildConfig.buildCmd
+    sub.buildConfig.artifactPath = inf.artifactPath?.value || sub.buildConfig.artifactPath
+    sub.buildConfig.packageManager = inf.packageManager?.value
+    sub.buildConfig.runInstall = sub.buildConfig.runInstall ?? true
+    sub.inferResult = inf
+    infer.value = inf
+    await api.saveSubProject(sub)
+    await loadBuildOptions()
+    toast.push('success', '子项目已重新识别', sub.name)
+  } catch (e:any) { saveErr.value = String(e?.message || e) }
+  finally { inferring.value = false }
+}
+
+// 保存：有子项目时保存当前子项目，否则保存项目
+async function saveCurrent() {
+  if (!project.value) return
+  if (!hasSubs.value) { await saveProject(); return }
+  const sub = selectedSub.value
+  if (!sub) return
+  saving.value = true
+  saveErr.value = ''
+  try {
+    const saved = await api.saveSubProject(sub)
+    const idx = subProjects.value.findIndex(s => s.id === saved.id)
+    if (idx >= 0) subProjects.value[idx] = { ...saved }
+    savedOk.value = true
+    toast.push('success', '子项目已保存', saved.name)
+    window.clearTimeout(savedTimer)
+    savedTimer = window.setTimeout(() => savedOk.value = false, 2000)
+  } catch (e:any) { saveErr.value = String(e?.message || e) }
+  finally { saving.value = false }
 }
 
 const inheritedBuild = computed(() => {
@@ -183,7 +280,7 @@ async function saveProject() {
 
 async function showPreview() {
   if (!project.value) return
-  try { preview.value = await api.previewCommands(project.value) }
+  try { preview.value = await api.previewCommands(project.value, selectedSub.value) }
   catch (e:any) { saveErr.value = String(e?.message || e) }
 }
 
@@ -220,10 +317,10 @@ function openTarget(t?: Target) {
     projectId: id.value, serverId: store.servers[0]?.id || '', name: '', remoteDir: '',
     deployMode: 'versioned', envTag: 'test', postCommands: [],
     buildConfig: { installMode: 'inherit', installCmd: '', buildCmd: '', artifactPath: '' },
-    backupLocation: '',
+    backupLocation: '', subProjectId: hasSubs.value ? selectedSubId.value : null,
   }
   envCustom.value = !!t && !(ENV_PRESETS as readonly string[]).includes(t.envTag)
-  editBuild.value = { installMode: 'inherit', installCmd: '', buildCmd: '', artifactPath: '', ...(editingTarget.value.buildConfig || {}) }
+  editBuild.value = { installMode: 'inherit', installCmd: '', buildCmd: '', artifactPath: '', ...(editingTarget.value!.buildConfig || {}) }
   preview.value = null
   showTargetDrawer.value = true
 }
@@ -273,7 +370,8 @@ async function deployTarget(tid: string) {
     const runInstall = installMode === 'run' ? true : installMode === 'skip' ? false : project.value.buildConfig.runInstall !== false
     const install = project.value.buildConfig.installCmd?.trim()
     const installText = !install ? '无' : runInstall ? install : `跳过（${install}）`
-    const ok = confirm(`即将部署到【生产环境】\n\n项目：${project.value.name}\n目标：${t.name}\n目录：${t.remoteDir}\n\n安装：${installText}\n构建：${buildCmd}\n产物：${artifact}\n\n确认继续？`)
+    const subLine = selectedSub.value ? `子项目：${selectedSub.value.name}\n` : ''
+    const ok = confirm(`即将部署到【生产环境】\n\n项目：${project.value.name}\n${subLine}目标：${t.name}\n目录：${t.remoteDir}\n\n安装：${installText}\n构建：${buildCmd}\n产物：${artifact}\n\n确认继续？`)
     if (!ok) return
   }
   try {
@@ -287,7 +385,7 @@ async function previewTarget() {
   if (!project.value || !editingTarget.value) return
   try {
     editingTarget.value.buildConfig = { ...editBuild.value }
-    preview.value = await api.previewCommands(project.value, editingTarget.value)
+    preview.value = await api.previewCommands(project.value, selectedSub.value, editingTarget.value)
     showTargetDrawer.value = false
   } catch (e:any) { targetErr.value = String(e?.message || e) }
 }
@@ -379,7 +477,7 @@ function removePostCmd(i: number) {
       <div class="row row--gap">
         <span v-if="savedOk" class="saved-ok">已保存 ✓</span>
         <button class="btn btn--secondary btn--sm" @click="showPreview">预览命令</button>
-        <button class="btn btn--primary btn--sm" @click="saveProject" :disabled="saving">{{ saving ? '保存中…' : '保存' }}</button>
+        <button class="btn btn--primary btn--sm" @click="saveCurrent" :disabled="saving">{{ saving ? '保存中…' : '保存' }}</button>
       </div>
     </div>
 
@@ -389,56 +487,83 @@ function removePostCmd(i: number) {
         <div v-if="saveErr" class="notice notice--danger"><span class="notice__icon">!</span><div>{{ saveErr }}</div></div>
         <div class="card">
           <div class="card__head">
-            <div class="card__title">识别结果 <span v-if="infer" class="conf" :class="infer.confidence==='high'?'conf--high':infer.confidence==='medium'?'conf--mid':'conf--low'">{{ infer.confidence === 'high' ? '高置信度' : infer.confidence === 'medium' ? '中置信度' : '低置信度' }}</span></div>
-            <button class="btn btn--secondary btn--sm" @click="runInfer" :disabled="inferring">{{ inferring ? '识别中…' : '重新识别' }}</button>
+            <div class="card__title">
+              <template v-if="hasSubs">子项目构建配置 · {{ selectedSub?.name }} <span class="stack" :class="`stack--${selectedSub?.stackType}`">{{ selectedSub?.stackType }}</span></template>
+              <template v-else>识别结果 <span v-if="infer" class="conf" :class="infer.confidence==='high'?'conf--high':infer.confidence==='medium'?'conf--mid':'conf--low'">{{ infer.confidence === 'high' ? '高置信度' : infer.confidence === 'medium' ? '中置信度' : '低置信度' }}</span></template>
+            </div>
+            <button class="btn btn--secondary btn--sm" @click="hasSubs ? reinferSub() : runInfer()" :disabled="inferring">{{ inferring ? '识别中…' : '重新识别' }}</button>
           </div>
           <div class="card__body" style="display:flex;flex-direction:column;gap:var(--s-4)">
             <div v-if="infer" class="row row--gap" style="flex-wrap:wrap">
               <span v-for="e in infer.evidence" :key="e" class="src-tag">{{ e }}</span>
               <span v-if="!infer.evidence.length" class="faint">未命中特征文件，请手动配置。</span>
             </div>
-            <div v-if="layout !== 'single' && candidates.length" class="subprojects">
+            <div v-if="hasSubs" class="subprojects">
+              <div class="row row--between">
+                <div class="infer-field__label">子项目（{{ subProjects.length }}）</div>
+                <div class="row row--gap">
+                  <button class="btn btn--ghost btn--sm" @click="addSubByPath">+ 添加</button>
+                  <button class="btn btn--ghost btn--sm" @click="syncSubProjects" :disabled="syncSubs">{{ syncSubs ? '扫描中…' : '重新扫描' }}</button>
+                  <button v-if="selectedSub" class="btn btn--danger btn--sm" @click="removeSub(selectedSub.id)">删除</button>
+                </div>
+              </div>
+              <div class="row row--gap" style="flex-wrap:wrap">
+                <button
+                  v-for="s in subProjects" :key="s.id"
+                  class="sub-tab" :class="{ 'sub-tab--on': s.id === selectedSubId }"
+                  @click="selectedSubId = s.id; loadBuildOptions()"
+                >
+                  <span class="stack" :class="`stack--${s.stackType}`">{{ s.stackType }}</span>
+                  {{ s.name }}
+                  <span class="faint mono" style="font-size:var(--t-2xs)">{{ s.path }}</span>
+                </button>
+              </div>
+              <div class="hint">子项目路径：<span class="mono">{{ selectedSub?.path }}</span> · 每个子项目有独立的构建配置与目标，右上角可删除。</div>
+            </div>
+            <div v-else-if="layout !== 'single' && candidates.length" class="subprojects">
               <div class="infer-field__label">
-                {{ layout === 'monorepo' ? 'Monorepo 子包' : '该目录下的独立项目' }}
-                · 共 {{ candidates.length }} 个（当前部署根目录：<span class="mono">{{ project.rootPath }}</span>）
+                {{ layout === 'monorepo' ? 'Monorepo 子包' : '该目录下的独立项目' }} · 共 {{ candidates.length }} 个
               </div>
               <div v-for="c in candidates" :key="c.path" class="cand">
                 <span class="stack" :class="`stack--${c.stack}`">{{ c.stack }}</span>
                 <span class="cand__path mono">{{ c.path }}</span>
                 <span class="faint" style="font-size:var(--t-2xs)">{{ c.manifest }} · 产物 {{ c.artifactPath || '—' }}</span>
                 <span class="grow"></span>
-                <span v-if="project.rootPath === candidateFullPath(c)" class="badge badge--success">当前</span>
-                <button v-else class="btn btn--secondary btn--sm" @click="chooseSubProject(c)">选为部署根目录</button>
               </div>
-              <span class="hint">monorepo 场景也可以不选子包，直接用根目录的构建命令（如 turbo run build），构建命令下拉里会自动列出。</span>
+              <button class="btn btn--primary btn--sm" style="align-self:flex-start" @click="syncSubProjects" :disabled="syncSubs">{{ syncSubs ? '生成中…' : '生成子项目' }}</button>
+              <span class="hint">点「生成子项目」把这些子目录登记为子项目，每个子项目可独立配置构建命令并挂载自己的部署目标。monorepo 也可不生成，直接用根目录构建命令（如 turbo run build）。</span>
             </div>
-            <div class="field-row">
-              <label class="infer-field"><div class="infer-field__label">技术栈</div>
-                <select v-model="project.stackType" class="select"><option value="vue">vue</option><option value="node">node</option><option value="php">php</option><option value="java">java</option><option value="unknown">unknown</option></select>
-              </label>
-              <label class="infer-field"><div class="infer-field__label">包管理器</div><input v-model="project.buildConfig.packageManager" class="input mono" placeholder="npm / pnpm / yarn / maven..." /></label>
+            <div v-if="bf" class="field-row">
+              <template v-if="!hasSubs">
+                <label class="infer-field"><div class="infer-field__label">技术栈</div>
+                  <select v-model="project.stackType" class="select"><option value="vue">vue</option><option value="node">node</option><option value="php">php</option><option value="java">java</option><option value="unknown">unknown</option></select>
+                </label>
+              </template>
+              <label class="infer-field"><div class="infer-field__label">包管理器</div><input v-model="bf.packageManager" class="input mono" placeholder="npm / pnpm / yarn / maven..." /></label>
               <div class="infer-field" style="grid-column:1/-1">
                 <label class="check">
-                  <input type="checkbox" v-model="project.buildConfig.runInstall">
+                  <input type="checkbox" v-model="bf.runInstall">
                   <span class="check__box"></span>
                   <span>执行安装命令</span>
                 </label>
                 <span class="hint">本地依赖已安装时可关闭，部署时会跳过安装步骤（命令仍保留）。</span>
               </div>
-              <label class="infer-field" style="grid-column:1/-1"><div class="infer-field__label">安装命令</div><input v-model="project.buildConfig.installCmd" class="input mono" :disabled="project.buildConfig.runInstall === false" placeholder="如 pnpm install --frozen-lockfile" /></label>
+              <label class="infer-field" style="grid-column:1/-1"><div class="infer-field__label">安装命令</div><input v-model="bf.installCmd" class="input mono" :disabled="bf.runInstall === false" placeholder="如 pnpm install --frozen-lockfile" /></label>
               <label class="infer-field" style="grid-column:1/-1">
                 <div class="infer-field__label">构建命令</div>
-                <select class="select" :value="project.buildConfig.buildCmd || ''" @change="pickProjectBuild(($event.target as HTMLSelectElement).value)">
+                <select class="select" :value="bf.buildCmd || ''" @change="pickProjectBuild(($event.target as HTMLSelectElement).value)">
                   <option value="">{{ loadingBuildOptions ? '读取配置中…' : '从配置文件选择命令…' }}</option>
                   <option v-for="o in buildOptions" :key="o.cmd" :value="o.cmd">{{ o.label }}（{{ o.source }}）</option>
-                  <option v-if="project.buildConfig.buildCmd && !buildOptions.some(o => o.cmd === project!.buildConfig.buildCmd)" :value="project.buildConfig.buildCmd">自定义 / 已失效：{{ project.buildConfig.buildCmd }}</option>
+                  <option v-if="bf.buildCmd && !buildOptions.some(o => o.cmd === bf!.buildCmd)" :value="bf.buildCmd">自定义 / 已失效：{{ bf.buildCmd }}</option>
                 </select>
-                <input v-model="project.buildConfig.buildCmd" class="input mono" placeholder="选择后仍可手动修改，如 pnpm build" />
+                <input v-model="bf.buildCmd" class="input mono" placeholder="选择后仍可手动修改，如 pnpm build" />
               </label>
-              <label class="infer-field"><div class="infer-field__label">产物路径</div><input v-model="project.buildConfig.artifactPath" class="input mono" placeholder="dist / build / target..." /></label>
-              <label class="infer-field"><div class="infer-field__label">依赖策略</div>
-                <select v-model="project.depStrategy" class="select"><option value="remote">远端安装</option><option value="local">本地随包上传</option></select>
-              </label>
+              <label class="infer-field"><div class="infer-field__label">产物路径</div><input v-model="bf.artifactPath" class="input mono" placeholder="dist / build / target..." /></label>
+              <template v-if="!hasSubs">
+                <label class="infer-field"><div class="infer-field__label">依赖策略</div>
+                  <select v-model="project.depStrategy" class="select"><option value="remote">远端安装</option><option value="local">本地随包上传</option></select>
+                </label>
+              </template>
             </div>
             <div v-if="infer?.warnings?.length" class="notice notice--warn"><span class="notice__icon">!</span><div><div v-for="w in infer.warnings" :key="w">{{ w }}</div></div></div>
             <div v-if="preview" class="cmd-block"><div v-for="(c,i) in preview" :key="i" class="cmd-block__row"><span class="cmd-block__cwd">{{ i+1 }}</span><span class="cmd-block__cmd grow">{{ c }}</span></div></div>
@@ -446,10 +571,10 @@ function removePostCmd(i: number) {
         </div>
 
         <div class="card">
-          <div class="card__head"><div class="card__title">目标 <span class="badge">{{ targets.length }}</span></div><button class="btn btn--secondary btn--sm" @click="openTarget()">+ 添加目标</button></div>
+          <div class="card__head"><div class="card__title">目标{{ hasSubs && selectedSub ? ` · ${selectedSub.name}` : '' }} <span class="badge">{{ targetsInView.length }}</span></div><button class="btn btn--secondary btn--sm" @click="openTarget()">+ 添加目标</button></div>
           <div class="card__body" style="display:flex;flex-direction:column;gap:var(--s-2)">
-            <div v-if="!targets.length" class="empty" style="padding:var(--s-6)"><div class="empty__title">还没有目标</div><div class="empty__desc">先在「服务器」页配好主机，再在这里只填目录。</div></div>
-            <div v-for="t in targets" :key="t.id" class="target">
+            <div v-if="!targetsInView.length" class="empty" style="padding:var(--s-6)"><div class="empty__title">还没有目标</div><div class="empty__desc">先在「服务器」页配好主机，再在这里只填目录。</div></div>
+            <div v-for="t in targetsInView" :key="t.id" class="target">
               <div class="target__main">
                 <div class="target__name">{{ t.name }} <span class="badge" :class="envBadge(t.envTag)">{{ envLabel(t.envTag) }}</span></div>
                 <div class="target__addr">{{ serverName(t.serverId) }} · <span class="mono">{{ t.remoteDir }}</span> · {{ t.deployMode==='versioned'?'版本目录':'覆盖' }}</div>
@@ -655,6 +780,9 @@ function removePostCmd(i: number) {
 .target__addr { font-family:var(--font-mono); font-size:var(--t-2xs); color:var(--text-tertiary); margin-top:2px; }
 .build-override { display:flex; flex-direction:column; padding:var(--s-3) var(--s-4); background:var(--bg-inset); border:1px solid var(--border-subtle); border-radius:var(--r-sm); }
 .subprojects { display:flex; flex-direction:column; gap:var(--s-2); padding:var(--s-3) var(--s-4); background:var(--bg-inset); border:1px dashed var(--border-default); border-radius:var(--r-sm); }
+.sub-tab { display:flex; align-items:center; gap:var(--s-2); padding:5px var(--s-3); border-radius:var(--r-sm); border:1px solid var(--border-default); background:var(--bg-base); color:var(--text-secondary); cursor:pointer; font-size:var(--t-sm); font-family:inherit; }
+.sub-tab:hover { border-color:var(--border-strong); color:var(--text-primary); }
+.sub-tab--on { background:var(--bg-active); border-color:var(--accent-border); color:var(--text-primary); }
 .cand { display:flex; align-items:center; gap:var(--s-3); font-size:var(--t-sm); }
 .cand__path { font-size:var(--t-xs); }
 .saved-ok { color:var(--success); font-size:var(--t-sm); font-weight:500; }

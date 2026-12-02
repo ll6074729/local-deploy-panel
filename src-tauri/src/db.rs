@@ -94,6 +94,22 @@ pub fn init_db(conn: &Connection) -> Result<()> {
     ensure_column(conn, "target", "backup_location", "TEXT NOT NULL DEFAULT ''")?;
     ensure_column(conn, "project", "backup_location", "TEXT NOT NULL DEFAULT 'local'")?;
     ensure_column(conn, "release", "location", "TEXT NOT NULL DEFAULT 'local'")?;
+    ensure_column(conn, "target", "sub_project_id", "TEXT")?;
+    conn.execute_batch(
+        r#"
+        CREATE TABLE IF NOT EXISTS sub_project (
+          id TEXT PRIMARY KEY,
+          project_id TEXT NOT NULL,
+          path TEXT NOT NULL,
+          name TEXT NOT NULL,
+          stack_type TEXT NOT NULL DEFAULT 'unknown',
+          build_config TEXT NOT NULL DEFAULT '{}',
+          infer_result TEXT,
+          created_at INTEGER NOT NULL,
+          UNIQUE(project_id, path)
+        );
+        "#,
+    )?;
     Ok(())
 }
 
