@@ -264,8 +264,7 @@ async function removeRunLog(runId: string) {
   } catch (e:any) { saveErr.value = String(e?.message || e) }
 }
 async function removeRun(runId: string) {
-  if (!await ask.ask({ title: '删除运行记录？', message: '将删除该条记录及其日志文件。', danger: true, confirmText: '删除' })) return
-  if (!await ask.ask({ title: '再次确认', message: '真的要删除该运行记录吗？此操作不可恢复。', danger: true, confirmText: '确认删除' })) return
+  if (!await ask.ask({ title: '删除运行记录？', message: '将删除该条记录及其日志文件。\n此操作不可恢复！', danger: true, confirmText: '删除', doubleConfirm: true, subject: '运行记录' })) return
   try {
     await api.deleteRun(runId)
     recordsRuns.value = recordsRuns.value.filter(r => r.id !== runId)
@@ -309,8 +308,7 @@ async function confirmAddSub() {
 
 async function removeSub(id: string) {
   const sub = subProjects.value.find(s => s.id === id)
-  if (!await ask.ask({ title: '删除子项目？', message: `将删除「${sub?.name || id}」及其名下的目标、版本包与运行记录。\n服务器不受影响。`, danger: true, confirmText: '删除' })) return
-  if (!await ask.ask({ title: '再次确认', message: '真的要删除该子项目吗？此操作不可恢复。', danger: true, confirmText: '确认删除' })) return
+  if (!await ask.ask({ title: '删除子项目？', message: `将删除「${sub?.name || id}」及其名下的目标、版本包与运行记录。\n服务器不受影响。\n此操作不可恢复！`, danger: true, confirmText: '删除', doubleConfirm: true, subject: '子项目' })) return
   try {
     await api.deleteSubProject(id)
     if (selectedSubId.value === id) selectedSubId.value = ''
@@ -478,8 +476,7 @@ async function saveTarget() {
 
 async function removeTarget(tid: string) {
   const tg = targets.value.find(x => x.id === tid)
-  if (!await ask.ask({ title: '删除目标？', message: `将删除「${tg?.name || tid}」及其部署记录、本地版本包与运行日志。\n服务器不受影响。`, danger: true, confirmText: '删除' })) return
-  if (!await ask.ask({ title: '再次确认', message: '真的要删除该目标吗？此操作不可恢复。', danger: true, confirmText: '确认删除' })) return
+  if (!await ask.ask({ title: '删除目标？', message: `将删除「${tg?.name || tid}」及其部署记录、本地版本包与运行日志。\n服务器不受影响。\n此操作不可恢复！`, danger: true, confirmText: '删除', doubleConfirm: true, subject: '目标' })) return
   try { await api.deleteTarget(tid); await load(); await store.refreshTargets(); await store.refreshRuns(); await store.refreshReleases() }
   catch (e:any) { saveErr.value = String(e?.message || e) }
 }
@@ -570,8 +567,7 @@ function goRun(id: string) { router.push(`/runs/${id}`) }
 async function deleteThisProject() {
   if (!project.value) return
   const n = targets.value.length
-  if (!await ask.ask({ title: `删除项目「${project.value.name}」？`, message: `将同时删除：${subProjects.value.length} 个子项目、${n} 个目标及其全部部署记录、本地版本包、运行日志。\n服务器与凭据不受影响。\n此操作不可恢复！`, danger: true, confirmText: '删除' })) return
-  if (!await ask.ask({ title: '再次确认', message: '真的要删除该项目吗？此操作不可恢复。', danger: true, confirmText: '确认删除' })) return
+  if (!await ask.ask({ title: `删除项目「${project.value.name}」？`, message: `将同时删除：${subProjects.value.length} 个子项目、${n} 个目标及其全部部署记录、本地版本包、运行日志。\n服务器与凭据不受影响。\n此操作不可恢复！`, danger: true, confirmText: '删除', doubleConfirm: true, subject: '项目' })) return
   try {
     await api.deleteProject(project.value.id)
     await store.refreshAfterCascadeDelete()

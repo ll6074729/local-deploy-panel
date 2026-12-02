@@ -7,10 +7,12 @@ import { ref, computed, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAppStore } from '../stores/app'
 import { useConfirmStore } from '../stores/confirm'
+import { useToastStore } from '../stores/toast'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { api } from '../lib/api'
 import type { InferResult } from '../types'
 
-const store = useAppStore(); const ask = useConfirmStore()
+const store = useAppStore(); const ask = useConfirmStore(); const toast = useToastStore()
 const router = useRouter()
 const q = ref('')
 const creating = ref(false)
@@ -39,14 +41,13 @@ function lastRun(projectId: string) { return store.runs.find(r => r.projectId ==
 const deletingId = ref('')
 async function deleteProject(p: { id: string; name: string }) {
   const n = targetCount(p.id)
-  if (!await ask.ask({ title: `删除项目「${p.name}」？`, message: `将同时删除：${n} 个目标及其全部部署记录、本地版本包、运行日志。\n服务器与凭据不受影响。\n此操作不可恢复！`, danger: true, confirmText: '删除' })) return
-  if (!await ask.ask({ title: '再次确认', message: '真的要删除该项目吗？此操作不可恢复。', danger: true, confirmText: '确认删除' })) return
+  if (!await ask.ask({ title: `删除项目「${p.name}」？`, message: `将同时删除：${n} 个目标及其全部部署记录、本地版本包、运行日志。\n服务器与凭据不受影响。\n此操作不可恢复！`, danger: true, confirmText: '删除', doubleConfirm: true, subject: '项目' })) return
   deletingId.value = p.id
   try {
     await api.deleteProject(p.id)
     await store.refreshAfterCascadeDelete()
     deletingId.value = ''
-  } catch (e:any) { alert(String(e?.message || e)); deletingId.value = '' }
+  } catch (e:any) { toast.push('error', '删除失败', String(e?.message || e)); deletingId.value = '' }
 }
 
 async function pickDir() {
@@ -128,10 +129,13 @@ async function createProject() {
         <span class="flow-hint__step"><span class="flow-hint__n">3</span><span>点部署，看三阶段进度</span></span>
       </div>
 
-      <div v-if="creating" class="overlay" @click.self="creating=false">
-        <div class="dialog" style="max-width:560px">
-          <div class="dialog__head"><div><div class="dialog__title">新建项目</div><div class="faint" style="font-size:var(--t-xs);margin-top:4px">选择根目录后自动识别技术栈和构建命令。</div></div><Button variant="ghost" size='icon-sm' @click="creating=false">✕</Button></div>
-          <div class="dialog__body">
+      <Dialog :open="creating" @update:open="creating = $event">
+        <DialogContent class="max-w-[560px]">
+          <DialogHeader>
+            <DialogTitle>新建项目</DialogTitle>
+            <DialogDescription>选择根目录后自动识别技术栈和构建命令。</DialogDescription>
+          </DialogHeader>
+          <div>
             <Alert v-if="createErr" variant="destructive" class="mb-4"><AlertDescription>{{ createErr }}</AlertDescription></Alert>
             <label class="field"><span class="label">项目名称（可选）</span><Input v-model="form.name" placeholder="留空则用目录名" /></label>
             <label class="field" style="margin-top:var(--s-4)"><span class="label">项目根目录</span>
@@ -165,12 +169,12 @@ async function createProject() {
               <span class="faint" v-for="e in rootInfer.evidence" :key="e">· {{ e }}</span>
             </div>
           </div>
-          <div class="dialog__foot">
-            <Button variant="ghost" size='default' @click="creating=false">取消</Button>
-            <Button size='default' @click="createProject" :disabled="submitting || !form.rootPath.trim()">{{ submitting ? '创建中…' : '创建并识别' }}</Button>
-          </div>
-        </div>
-      </div>
+          <DialogFooter>
+            <Button variant="outline" @click="creating=false">取消</Button>
+            <Button @click="createProject" :disabled="submitting || !form.rootPath.trim()">{{ submitting ? '创建中…' : '创建并识别' }}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <div v-if="filtered.length === 0" class="empty">
         <div class="empty__icon">◼</div>

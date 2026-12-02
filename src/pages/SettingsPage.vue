@@ -32,8 +32,7 @@ const clearing = ref(false)
 onMounted(() => { api.getDataInfo().then(d => dataInfo.value = d).catch(() => {}) })
 async function openDataDir() { if (dataInfo.value) { try { await api.revealPath(dataInfo.value.appDir) } catch(e:any) { saveErr.value = String(e?.message || e) } } }
 async function clearAll() {
-  if (!await ask.ask({ title: '清除全部本机数据？', message: '将删除：所有项目/服务器/目标配置、部署与运行记录、本地版本包、部署日志、钥匙串中保存的服务器凭据。\n\n此操作不可恢复，请确认不再需要这些数据。', danger: true, confirmText: '清除全部数据' })) return
-  if (!await ask.ask({ title: '再次确认', message: '真的要清除全部数据吗？此操作不可恢复。', danger: true, confirmText: '确认清除' })) return
+  if (!await ask.ask({ title: '清除全部本机数据？', message: '将删除：所有项目/服务器/目标配置、部署与运行记录、本地版本包、部署日志、钥匙串中保存的服务器凭据。\n\n此操作不可恢复，请确认不再需要这些数据。', danger: true, confirmText: '清除全部数据', doubleConfirm: true, subject: '数据清除' })) return
   clearing.value = true; saveErr.value = ''
   try {
     await api.clearAllData()

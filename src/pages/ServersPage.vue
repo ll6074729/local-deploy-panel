@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button'
 import { ref } from 'vue'
 import { useAppStore } from '../stores/app'
 import { useConfirmStore } from '../stores/confirm'
+import DrawerSheet from '@/components/DrawerSheet.vue'
 import { api } from '../lib/api'
 import type { Server } from '../types'
 
@@ -97,11 +98,16 @@ async function test(s: Server) {
       </div>
     </div>
 
-    <div v-if="show" class="drawer-host">
-      <div class="scrim" @click="show=false"></div>
-      <div class="drawer">
-        <div class="drawer__head"><div><div class="drawer__title">{{ form.id ? '编辑服务器' : '添加服务器' }}</div><div class="hint">凭据只存系统钥匙串，数据库只保存引用。</div></div><Button variant="ghost" size='icon-sm' @click="show=false">✕</Button></div>
-        <div class="drawer__body" style="display:flex;flex-direction:column;gap:var(--s-4)">
+    <DrawerSheet
+      :open="show"
+      :title="form.id ? '编辑服务器' : '添加服务器'"
+      hint="凭据只存系统钥匙串，数据库只保存引用。"
+      :busy="saving"
+      :disabled="!form.name || !form.host || !form.username"
+      save-text="保存服务器"
+      @update:open="show = $event"
+      @save="save"
+    >
           <Alert v-if="saveErr" variant="destructive"><AlertDescription>{{ saveErr }}</AlertDescription></Alert>
           <label class="field"><span class="label">名称</span><Input v-model="form.name" placeholder="生产机 A" /></label>
           <div class="field-row">
@@ -120,10 +126,7 @@ async function test(s: Server) {
             <Input class="mono" v-model="form.credential" :type="form.authType==='password' ? 'password' : 'text'" autocomplete="off" :placeholder="form.authType==='key'?'~/.ssh/id_ed25519 或粘贴私钥':'输入密码'" />
           </label>
           <div class="hint">服务器配置存本地 SQLite，凭据通过系统钥匙串保存，不写入数据库。{{ form.authType==='password' ? '密码认证直接使用系统 OpenSSH，无需安装 sshpass。' : '支持路径、~ 展开，或直接粘贴私钥内容。' }}</div>
-        </div>
-        <div class="drawer__foot"><Button variant="ghost" size='default' @click="show=false">取消</Button><Button size='default' class="grow" @click="save" :disabled="saving || !form.name||!form.host||!form.username">{{ saving ? '保存中…' : '保存服务器' }}</Button></div>
-      </div>
-    </div>
+    </DrawerSheet>
   </div>
 </template>
 

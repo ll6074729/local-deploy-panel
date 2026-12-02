@@ -6,6 +6,7 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import BuildConfigFields from './BuildConfigFields.vue'
+import DrawerSheet from './DrawerSheet.vue'
 import type { Server, Target, TargetBuildConfig } from '../types'
 
 const ENV_PRESETS = ['test', 'preview', 'prod']
@@ -32,15 +33,16 @@ const emit = defineEmits<{
   (e: 'preview'): void
 }>()
 
+const tgt = computed(() => (props.open ? props.target : null))
 const envCustom = ref(false)
 const envSelectValue = computed(() => {
-  const t = props.target
+  const t = tgt.value
   if (!t) return 'test'
   const tag = (t.envTag ?? '') as string
   return !envCustom.value && ENV_PRESETS.includes(tag) ? tag : '__custom__'
 })
 function onEnvSelect(v: string) {
-  const t = props.target
+  const t = tgt.value
   if (!t) return
   if (v === '__custom__') {
     envCustom.value = true
@@ -52,14 +54,14 @@ function onEnvSelect(v: string) {
 }
 
 function addPostCmd() {
-  const t = props.target
+  const t = tgt.value
   if (!t) return
   const list = t.postCommands ? [...t.postCommands] : []
   list.push({ id: crypto.randomUUID(), cmd: '', ignoreError: false, timeoutSec: 60 })
   t.postCommands = list
 }
 function removePostCmd(i: number) {
-  const t = props.target
+  const t = tgt.value
   if (!t?.postCommands) return
   t.postCommands = t.postCommands.filter((_, idx) => idx !== i)
 }
@@ -68,21 +70,21 @@ const inheritLabel = computed(() => props.inherited.backupLocation === 'remote' 
 </script>
 
 <template>
-  <Teleport to="body">
-    <div v-if="open && target" class="drawer-host">
-      <div class="scrim" @click="emit('update:open', false)"></div>
-      <div class="drawer">
-        <div class="drawer__head">
-          <div>
-            <div class="drawer__title">{{ target.id ? '编辑目标' : '添加目标' }}</div>
-            <div class="hint">只选服务器 + 填目录。主机和凭据在「服务器」页集中管理。</div>
-          </div>
-          <Button variant="ghost" size='icon-sm' @click="emit('update:open', false)">✕</Button>
-        </div>
-        <div class="drawer__body" style="display:flex;flex-direction:column;gap:var(--s-4)">
+  <DrawerSheet
+    :open="open && !!target"
+    :title="target?.id ? '编辑目标' : '添加目标'"
+    hint="只选服务器 + 填目录。主机和凭据在「服务器」页集中管理。"
+    width="520px"
+    :busy="saving"
+    :disabled="!tgt?.serverId || !tgt?.remoteDir"
+    save-text="保存目标"
+    @update:open="emit('update:open', $event)"
+    @save="emit('save')"
+  >
+    <template v-if="tgt">
           <Alert v-if="err" variant="destructive"><AlertDescription>{{ err }}</AlertDescription></Alert>
           <label class="field"><span class="label">服务器</span>
-            <Select v-model="target.serverId">
+            <Select v-model="tgt.serverId">
               <SelectTrigger class="w-full"><SelectValue placeholder="选择服务器" /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="" disabled>选择服务器</SelectItem>
@@ -91,8 +93,8 @@ const inheritLabel = computed(() => props.inherited.backupLocation === 'remote' 
             </Select>
             <span class="hint" v-if="!serverOptions.length">还没有服务器，先去「服务器」页新建。</span>
           </label>
-          <label class="field"><span class="label">远端目录</span><Input class="mono" v-model="target.remoteDir" placeholder="/www/site-a" /></label>
-          <label class="field"><span class="label">目标名称</span><Input v-model="target.name" placeholder="留空自动生成" /></label>
+          <label class="field"><span class="label">远端目录</span><Input class="mono" v-model="tgt.remoteDir" placeholder="/www/site-a" /></label>
+          <label class="field"><span class="label">目标名称</span><Input v-model="tgt.name" placeholder="留空自动生成" /></label>
           <div class="field-row">
             <label class="field"><span class="label">环境标签</span>
               <div class="row row--gap">
@@ -105,11 +107,11 @@ const inheritLabel = computed(() => props.inherited.backupLocation === 'remote' 
                     <SelectItem value="__custom__">自定义…</SelectItem>
                   </SelectContent>
                 </Select>
-                <Input v-if="envCustom" v-model="target.envTag" style="min-width:0" placeholder="如 staging / uat" />
+                <Input v-if="envCustom" v-model="tgt.envTag" style="min-width:0" placeholder="如 staging / uat" />
               </div>
             </label>
             <label class="field"><span class="label">备份位置</span>
-              <Select v-model="target.backupLocation">
+              <Select v-model="tgt.backupLocation">
                 <SelectTrigger class="w-full"><SelectValue placeholder="" /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="">继承项目（{{ inheritLabel }}）</SelectItem>
@@ -120,7 +122,7 @@ const inheritLabel = computed(() => props.inherited.backupLocation === 'remote' 
             </label>
           </div>
           <div class="hint">部署方式：产物直接解压到你填写的目标目录，不生成 releases / current 等额外目录；版本备份存到上面选择的本地版本库或线上目录。</div>
-          <Alert v-if="target.envTag==='prod'"><AlertDescription>生产目标部署前会要求二次确认，并显示目标、目录和将执行的构建配置与后置命令。</AlertDescription></Alert>
+          <Alert v-if="tgt.envTag==='prod'"><AlertDescription>生产目标部署前会要求二次确认，并显示目标、目录和将执行的构建配置与后置命令。</AlertDescription></Alert>
 
           <div class="build-override">
             <div class="row row--between">
@@ -143,7 +145,7 @@ const inheritLabel = computed(() => props.inherited.backupLocation === 'remote' 
 
           <div class="field">
             <div class="row row--between"><span class="label">后置命令</span><Button variant="ghost" size='sm' @click="addPostCmd">+ 添加</Button></div>
-            <div v-for="(c,i) in target.postCommands" :key="c.id" style="display:grid;grid-template-columns:1fr auto auto auto;gap:var(--s-2);margin-top:var(--s-2);align-items:center">
+            <div v-for="(c,i) in tgt.postCommands" :key="c.id" style="display:grid;grid-template-columns:1fr auto auto auto;gap:var(--s-2);margin-top:var(--s-2);align-items:center">
               <Input class="mono" v-model="c.cmd" placeholder="pm2 restart app" />
               <Input class="mono" v-model.number="c.timeoutSec" style="width:76px" type="number" min="1" />
               <Checkbox v-model="c.ignoreError" class="scale-90">忽略失败</Checkbox>
@@ -151,23 +153,10 @@ const inheritLabel = computed(() => props.inherited.backupLocation === 'remote' 
             </div>
           </div>
         </div>
-        <div class="drawer__foot">
-          <Button variant="ghost" size='default' @click="emit('update:open', false)">取消</Button>
-          <Button size='default' class="grow" @click="emit('save')" :disabled="saving || !target.serverId || !target.remoteDir">{{ saving ? '保存中…' : '保存目标' }}</Button>
-        </div>
-      </div>
-    </div>
-  </Teleport>
+  </DrawerSheet>
 </template>
 
 <style scoped>
-.drawer-host { position:fixed; inset:0; z-index:60; display:flex; justify-content:flex-end; }
-.scrim { position:absolute; inset:0; background:var(--bg-overlay); }
-.drawer { position:relative; width:min(520px, 92vw); height:100%; background:var(--bg-elevated); border-left:1px solid var(--border-strong); box-shadow:var(--shadow-lg); display:flex; flex-direction:column; }
-.drawer__head { display:flex; align-items:center; justify-content:space-between; padding:var(--s-4) var(--s-5); border-bottom:1px solid var(--border-subtle); flex:none; }
-.drawer__title { font-size:var(--t-md); font-weight:600; }
-.drawer__body { flex:1; overflow-y:auto; padding:var(--s-5); display:flex; flex-direction:column; gap:var(--s-5); }
-.drawer__foot { flex:none; display:flex; gap:var(--s-3); padding:var(--s-4) var(--s-5); border-top:1px solid var(--border-subtle); }
 .field { display:flex; flex-direction:column; gap:var(--s-2); }
 .field-row { display:grid; grid-template-columns:1fr 1fr; gap:var(--s-4); }
 .row--gap { display:flex; gap:var(--s-2); align-items:center; }
