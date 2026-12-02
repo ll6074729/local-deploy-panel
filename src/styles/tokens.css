@@ -1,0 +1,11 @@
+@import "tailwindcss";
+@import "./ui-kit.css";
+
+html, body, #app {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  overflow: hidden;
+}

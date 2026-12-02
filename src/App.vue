@@ -1,160 +1,133 @@
 <script setup lang="ts">
-import { ref } from "vue";
-import { invoke } from "@tauri-apps/api/core";
+import { onMounted, onUnmounted, ref } from 'vue'
+import { RouterView, RouterLink, useRoute } from 'vue-router'
+import { useAppStore } from './stores/app'
+import { useToastStore } from './stores/toast'
+import ToastHost from './components/ToastHost.vue'
+import { api } from './lib/api'
+import appIcon from '../icons/128x128.png'
 
-const greetMsg = ref("");
-const name = ref("");
+const store = useAppStore()
+const toast = useToastStore()
+const route = useRoute()
 
-async function greet() {
-  // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
-  greetMsg.value = await invoke("greet", { name: name.value });
+// ---- 更新检查（利用 GitHub Releases） ----
+const update = ref<{ latestVersion?: string; releaseUrl: string } | null>(null)
+async function checkUpdateOnce() {
+  try {
+    const info = await api.checkUpdate()
+    if (info.hasUpdate) {
+      update.value = { latestVersion: info.latestVersion, releaseUrl: info.releaseUrl }
+      toast.push('info', `发现新版本 v${info.latestVersion}`, '前往侧栏或设置页下载', undefined)
+    }
+  } catch { /* 无网络或仓库暂无版本时静默 */ }
 }
+
+let runUnlisten: (() => void) | null = null
+onMounted(() => {
+  store.bootstrap()
+  // 全局部署/回滚结果提示：无论当前在哪个页面都会弹出。
+  api.onRunEvent(onRunEvent).then(un => { runUnlisten = un })
+  // 启动时检查一次更新（GitHub Releases）
+  setTimeout(checkUpdateOnce, 1500)
+})
+
+onUnmounted(() => { runUnlisten?.() })
+
+async function openRelease() {
+  if (update.value) { try { await api.openUrl(update.value.releaseUrl) } catch { /* 忽略 */ } }
+}
+
+const envLabel = (tag?: string) => tag === 'prod' ? '生产环境' : tag === 'preview' ? '预览环境' : '测试环境'
+
+async function onRunEvent(e: { type: string; runId: string; status?: string; message?: string; mode?: string }) {
+  if (e.type !== 'result' && e.type !== 'error') return
+  // 刷新数据，保证任何页面看到的记录都是最新的。
+  store.refreshRuns(); store.refreshReleases(); store.refreshTargets()
+  let run = store.runs.find(r => r.id === e.runId)
+  if (!run) {
+    try { await store.refreshRuns(); run = store.runs.find(r => r.id === e.runId) } catch { /* 忽略 */ }
+  }
+  const projectName = run ? store.projectById[run.projectId]?.name : undefined
+  const target = run ? store.targetById[run.targetId] : undefined
+  const scope = [projectName, target?.name].filter(Boolean).join(' · ') || '部署任务'
+  const env = target ? `（${envLabel(target.envTag)}）` : ''
+  const isRollback = (e.mode || run?.type) === 'rollback'
+  const verb = isRollback ? '回滚' : '部署'
+  if (e.type === 'result' && e.status === 'SUCCESS') {
+    toast.push('success', `${verb}成功${env}`, scope, e.runId)
+  } else if (e.type === 'error') {
+    toast.push('error', `${verb}失败${env}`, e.message || scope, e.runId)
+  }
+}
+
+const nav = [
+  { to: '/projects', label: '项目', icon: '◼' },
+  { to: '/servers', label: '服务器', icon: '▦' },
+  { to: '/releases', label: '版本管理', icon: '◫' },
+  { to: '/settings', label: '设置', icon: '⚙' },
+]
 </script>
 
 <template>
-  <main class="container">
-    <h1>Welcome to Tauri + Vue</h1>
-
-    <div class="row">
-      <a href="https://vite.dev" target="_blank">
-        <img src="/vite.svg" class="logo vite" alt="Vite logo" />
-      </a>
-      <a href="https://tauri.app" target="_blank">
-        <img src="/tauri.svg" class="logo tauri" alt="Tauri logo" />
-      </a>
-      <a href="https://vuejs.org/" target="_blank">
-        <img src="./assets/vue.svg" class="logo vue" alt="Vue logo" />
-      </a>
+  <div class="app-shell">
+    <header class="titlebar" data-tauri-drag-region>
+      <!-- 左侧留白给系统红绿灯按钮（位置由 tauri.conf.json 的 trafficLightPosition 决定） -->
+      <div class="titlebar__lights-space" data-tauri-drag-region></div>
+      <div class="titlebar__name" data-tauri-drag-region>本地部署面板</div>
+      <div class="titlebar__tools"><span class="badge">macOS · Apple Silicon</span></div>
+    </header>
+    <div class="app-body">
+      <aside class="side">
+        <div class="side__brand" data-tauri-drag-region>
+          <img :src="appIcon" class="side__logo" alt="本地部署面板" />
+          <div>
+            <div class="side__name">本地部署面板</div>
+            <div class="side__ver">v0.1.0 · macOS</div>
+          </div>
+        </div>
+        <div class="side__label"><span>导航</span></div>
+        <RouterLink v-for="n in nav" :key="n.to" :to="n.to" class="side__item" :class="{ 'is-on': route.path.startsWith(n.to) }">
+          <span style="width:18px;text-align:center;color:var(--text-tertiary)">{{ n.icon }}</span>
+          <span>{{ n.label }}</span>
+        </RouterLink>
+        <div class="side__foot">
+          <div class="side__label"><span>状态</span></div>
+          <button v-if="update" class="side__item side__update" @click="openRelease" title="点击前往下载">
+            <span class="badge badge--accent badge--dot">新版本 v{{ update.latestVersion }}</span>
+          </button>
+          <div class="side__item" style="cursor:default">
+            <span class="badge badge--success badge--dot">本机运行</span>
+          </div>
+        </div>
+      </aside>
+      <main class="main">
+        <RouterView v-if="store.ready || !store.loading" />
+        <div v-else class="body"><div class="notice"><span class="notice__icon">…</span><div>正在加载本地数据…</div></div></div>
+      </main>
     </div>
-    <p>Click on the Tauri, Vite, and Vue logos to learn more.</p>
-
-    <form class="row" @submit.prevent="greet">
-      <input id="greet-input" v-model="name" placeholder="Enter a name..." />
-      <button type="submit">Greet</button>
-    </form>
-    <p>{{ greetMsg }}</p>
-  </main>
+    <ToastHost />
+  </div>
 </template>
 
 <style scoped>
-.logo.vite:hover {
-  filter: drop-shadow(0 0 2em #747bff);
-}
-
-.logo.vue:hover {
-  filter: drop-shadow(0 0 2em #249b73);
-}
-
-</style>
-<style>
-:root {
-  font-family: Inter, Avenir, Helvetica, Arial, sans-serif;
-  font-size: 16px;
-  line-height: 24px;
-  font-weight: 400;
-
-  color: #0f0f0f;
-  background-color: #f6f6f6;
-
-  font-synthesis: none;
-  text-rendering: optimizeLegibility;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-  -webkit-text-size-adjust: 100%;
-}
-
-.container {
-  margin: 0;
-  padding-top: 10vh;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  text-align: center;
-}
-
-.logo {
-  height: 6em;
-  padding: 1.5em;
-  will-change: filter;
-  transition: 0.75s;
-}
-
-.logo.tauri:hover {
-  filter: drop-shadow(0 0 2em #24c8db);
-}
-
-.row {
-  display: flex;
-  justify-content: center;
-}
-
-a {
-  font-weight: 500;
-  color: #646cff;
-  text-decoration: inherit;
-}
-
-a:hover {
-  color: #535bf2;
-}
-
-h1 {
-  text-align: center;
-}
-
-input,
-button {
-  border-radius: 8px;
-  border: 1px solid transparent;
-  padding: 0.6em 1.2em;
-  font-size: 1em;
-  font-weight: 500;
-  font-family: inherit;
-  color: #0f0f0f;
-  background-color: #ffffff;
-  transition: border-color 0.25s;
-  box-shadow: 0 2px 2px rgba(0, 0, 0, 0.2);
-}
-
-button {
-  cursor: pointer;
-}
-
-button:hover {
-  border-color: #396cd8;
-}
-button:active {
-  border-color: #396cd8;
-  background-color: #e8e8e8;
-}
-
-input,
-button {
-  outline: none;
-}
-
-#greet-input {
-  margin-right: 5px;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    color: #f6f6f6;
-    background-color: #2f2f2f;
-  }
-
-  a:hover {
-    color: #24c8db;
-  }
-
-  input,
-  button {
-    color: #ffffff;
-    background-color: #0f0f0f98;
-  }
-  button:active {
-    background-color: #0f0f0f69;
-  }
-}
-
+.app-shell { display:flex; flex-direction:column; height:100vh; background:var(--bg-base); color:var(--text-primary); }
+/* 全宽标题栏：红绿灯（最左）+ 应用名 + 右侧徽标 */
+.titlebar { height:var(--titlebar-h); flex:none; display:flex; align-items:center; gap:var(--s-3); padding:0 var(--s-4); background:var(--bg-surface); border-bottom:1px solid var(--border-subtle); }
+.titlebar__lights-space { flex:none; width:66px; }
+.titlebar__name { font-size:var(--t-sm); font-weight:600; color:var(--text-primary); }
+.titlebar__tools { margin-left:auto; display:flex; justify-content:flex-end; }
+.app-body { flex:1; min-height:0; display:flex; }
+.side { width: var(--sidebar-w); flex:none; background:var(--bg-surface); border-right:1px solid var(--border-subtle); display:flex; flex-direction:column; padding: var(--s-3) 0; }
+.side__brand { display:flex; align-items:center; gap:var(--s-2); padding: var(--s-2) var(--s-4) var(--s-4); }
+.side__logo { width:26px;height:26px;border-radius:var(--r-sm);flex:none; }
+.side__name { font-size:var(--t-base); font-weight:600; }
+.side__ver { font-size:var(--t-2xs); color:var(--text-tertiary); }
+.side__label { padding: var(--s-3) var(--s-4) var(--s-2); font-size:var(--t-2xs); letter-spacing:.08em; text-transform:uppercase; color:var(--text-disabled); font-weight:600; display:flex; justify-content:space-between; }
+.side__item { display:flex; align-items:center; gap:var(--s-3); margin:1px var(--s-2); padding:6px var(--s-3); border-radius:var(--r-sm); font-size:var(--t-base); color:var(--text-secondary); text-decoration:none; }
+.side__item:hover { background:var(--bg-hover); color:var(--text-primary); }
+.side__item.is-on { background:var(--bg-active); color:var(--text-primary); }
+.side__update { border:0; width:calc(100% - var(--s-4)); text-align:left; cursor:pointer; font-family:inherit; }
+.side__foot { margin-top:auto; padding-top:var(--s-3); border-top:1px solid var(--border-subtle); }
+.main { flex:1; min-width:0; min-height:0; overflow:auto; }
 </style>

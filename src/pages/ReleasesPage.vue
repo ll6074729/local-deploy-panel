@@ -1,0 +1,135 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+import { useRouter } from 'vue-router'
+import { useAppStore } from '../stores/app'
+import { api } from '../lib/api'
+
+const store = useAppStore(); const router = useRouter()
+const projectFilter = ref(''); const targetFilter = ref(''); const envFilter = ref('')
+const selected = ref<string[]>([])
+const confirmRollback = ref<{ releaseId:string; targetId:string }|null>(null)
+
+const envLabel = (t?: string) => !t ? '测试' : t === 'prod' ? '生产' : t === 'preview' ? '预览' : t === 'test' ? '测试' : t
+const envBadge = (t?: string) => t === 'prod' ? 'badge--warning' : t === 'preview' ? 'badge--info' : t === 'test' ? 'badge--success' : ''
+const envOptions = computed(() => {
+  const seen: string[] = []
+  for (const t of store.targets) {
+    const tag = t.envTag
+    if (tag && !seen.includes(tag)) seen.push(tag)
+  }
+  // 固定三个在前，自定义在后
+  const presets = ['test', 'preview', 'prod'].filter(p => seen.includes(p))
+  return [...presets, ...seen.filter(s => !presets.includes(s))]
+})
+const rows = computed(() => store.releases.filter(r => {
+  const env = store.targetById[r.targetId]?.envTag || ''
+  return (!projectFilter.value || r.projectId === projectFilter.value) &&
+         (!targetFilter.value || r.targetId === targetFilter.value) &&
+         (!envFilter.value || env === envFilter.value)
+}))
+const totalBytes = computed(() => store.releases.reduce((a,r)=>a+r.sizeBytes,0))
+function fmtBytes(n:number){ if(n<1024) return n+' B'; if(n<1048576) return (n/1024).toFixed(1)+' KB'; if(n<1073741824) return (n/1048576).toFixed(1)+' MB'; return (n/1073741824).toFixed(2)+' GB' }
+function fmtTime(ts:number){ const d=new Date(ts); const pad=(x:number)=>String(x).padStart(2,'0'); return `${d.getMonth()+1}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}` }
+function pName(id:string){ return store.projectById[id]?.name || id }
+function tName(id:string){ return store.targetById[id]?.name || id }
+function isCurrent(r:any){ return store.targetById[r.targetId]?.currentReleaseId === r.id }
+
+const actionErr = ref('')
+const actionBusy = ref(false)
+async function doRollback() {
+  if (!confirmRollback.value) return
+  actionErr.value = ''; actionBusy.value = true
+  try {
+    const run = await api.startRollback(confirmRollback.value.releaseId, confirmRollback.value.targetId)
+    confirmRollback.value = null
+    await store.refreshRuns(); await store.refreshReleases(); await store.refreshTargets()
+    router.push(`/runs/${run.id}`)
+  } catch (e:any) { actionErr.value = String(e?.message || e) }
+  finally { actionBusy.value = false }
+}
+async function deleteSelected() {
+  if (!selected.value.length) return
+  if (!confirm(`删除 ${selected.value.length} 个版本？删除后无法回滚到这些版本。`)) return
+  actionErr.value = ''; actionBusy.value = true
+  try {
+    await api.deleteReleases(selected.value)
+    selected.value = []
+    await store.refreshReleases()
+  } catch (e:any) { actionErr.value = String(e?.message || e) }
+  finally { actionBusy.value = false }
+}
+</script>
+
+<template>
+  <div>
+    <div class="toolbar">
+      <div class="toolbar__title">版本管理 <span class="badge">{{ store.releases.length }}</span></div>
+      <div class="row row--gap">
+        <button class="btn btn--danger btn--sm" :disabled="actionBusy || !selected.length" @click="deleteSelected">删除所选</button>
+      </div>
+    </div>
+    <div class="body">
+      <div v-if="actionErr" class="notice notice--danger" style="margin-bottom:var(--s-4)"><span class="notice__icon">!</span><div>{{ actionErr }}</div></div>
+      <div class="stat-grid">
+        <div class="stat-card"><div class="stat__label">版本库占用</div><div class="stat-card__v"><span class="stat__value">{{ fmtBytes(totalBytes) }}</span></div></div>
+        <div class="stat-card"><div class="stat__label">本地版本数</div><div class="stat-card__v"><span class="stat__value">{{ store.releases.length }}</span><span class="stat__unit">个</span></div></div>
+        <div class="stat-card"><div class="stat__label">保留策略</div><div class="stat-card__v"><span class="stat__value">{{ store.settings.keepReleases }}</span><span class="stat__unit">个 / 项目</span></div></div>
+      </div>
+
+      <div class="card mt-4">
+        <div class="card__head">
+          <div class="card__title">全部版本</div>
+          <div class="row row--gap">
+            <select v-model="projectFilter" class="select" style="width:140px;height:28px;font-size:var(--t-sm)"><option value="">全部项目</option><option v-for="p in store.projects" :key="p.id" :value="p.id">{{ p.name }}</option></select>
+            <select v-model="targetFilter" class="select" style="width:160px;height:28px;font-size:var(--t-sm)"><option value="">全部目标</option><option v-for="t in store.targets" :key="t.id" :value="t.id">{{ t.name }}</option></select>
+            <select v-model="envFilter" class="select" style="width:110px;height:28px;font-size:var(--t-sm)"><option value="">全部环境</option><option v-for="e in envOptions" :key="e" :value="e">{{ envLabel(e) }}</option></select>
+            <button v-if="projectFilter || targetFilter || envFilter" class="btn btn--ghost btn--sm" @click="projectFilter='';targetFilter='';envFilter=''">清除筛选</button>
+          </div>
+        </div>
+        <div style="overflow:auto">
+          <table class="table">
+            <thead><tr><th style="width:36px"></th><th>版本 · 线上状态</th><th>项目 / 目标</th><th class="col-r">大小</th><th>状态</th><th class="col-r">时间</th><th style="width:160px"></th></tr></thead>
+            <tbody>
+              <tr v-for="r in rows" :key="r.id">
+                <td><label class="check"><input type="checkbox" :value="r.id" v-model="selected"><span class="check__box"></span></label></td>
+                <td class="cell-strong">
+                  <div class="mono" style="font-size:var(--t-sm)">{{ r.version }}</div>
+                  <div class="ver-live" :class="isCurrent(r)?'':'ver-live--off'" style="margin-top:3px">{{ isCurrent(r)?'当前线上':'已被替换' }}</div>
+                </td>
+                <td>
+                  <div>{{ pName(r.projectId) }} <span class="faint">/</span> {{ tName(r.targetId) }} <span class="badge" style="margin-left:4px" :class="envBadge(store.targetById[r.targetId]?.envTag)">{{ envLabel(store.targetById[r.targetId]?.envTag) }}</span></div>
+                  <div class="mono ver-path" :title="r.artifactPath">{{ r.artifactPath }}</div>
+                </td>
+                <td class="col-r mono num" style="font-size:var(--t-sm)">{{ fmtBytes(r.sizeBytes) }}</td>
+                <td><span class="badge" :class="r.status==='AVAILABLE'?'badge--success':r.status==='MISSING'?'badge--danger':''">{{ r.status }}</span> <span class="badge" :class="(r.location||'local')==='remote'?'badge--info':''">{{ (r.location||'local')==='remote'?'线上':'本地' }}</span></td>
+                <td class="col-r mono num" style="font-size:var(--t-sm)">{{ fmtTime(r.createdAt) }}</td>
+                <td class="col-r">
+                  <button class="btn btn--ghost btn--sm" :disabled="isCurrent(r) || r.status!=='AVAILABLE'" @click="confirmRollback={releaseId:r.id,targetId:r.targetId}">{{ isCurrent(r)?'已在线':'回滚到此处' }}</button>
+                </td>
+              </tr>
+              <tr v-if="!rows.length"><td colspan="7"><div class="empty" style="padding:var(--s-6)"><div class="empty__title">暂无版本</div><div class="empty__desc">成功部署后，产物会自动存入本地版本库。</div></div></td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <div v-if="confirmRollback" class="overlay">
+      <div class="dialog" style="max-width:540px">
+        <div class="dialog__head"><div><div class="dialog__title">回滚版本 <span class="optag optag--rollback">回滚</span></div><div class="faint" style="font-size:var(--t-xs);margin-top:4px">将把目标切回所选版本，跳过构建。</div></div><button class="btn btn--ghost btn--sm btn--icon" @click="confirmRollback=null">✕</button></div>
+        <div class="dialog__body">
+          <div class="notice notice--warn"><span class="notice__icon">!</span><div>回滚会生成一条新的回滚记录，不覆盖原部署记录。原版本仍保留，可再次回滚回来。</div></div>
+        </div>
+        <div class="dialog__foot"><button class="btn btn--secondary" @click="confirmRollback=null" :disabled="actionBusy">取消</button><button class="btn btn--primary" @click="doRollback" :disabled="actionBusy">{{ actionBusy ? '回滚中…' : '确认回滚' }}</button></div>
+      </div>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.toolbar { position:sticky; top:0; z-index:10; display:flex; align-items:center; justify-content:space-between; gap:var(--s-4); height:52px; padding:0 var(--s-7); border-bottom:1px solid var(--border-subtle); background:color-mix(in srgb, var(--bg-base) 88%, transparent); backdrop-filter:blur(10px); }
+.toolbar__title { font-size:var(--t-md); font-weight:600; display:flex; align-items:center; gap:var(--s-3); }
+.body { padding: var(--s-6) var(--s-7) var(--s-8); }
+.stat-grid { display:grid; grid-template-columns:repeat(3,1fr); gap:var(--s-4); }
+.ver-path { font-size:var(--t-2xs); color:var(--text-tertiary); margin-top:3px; max-width:260px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+</style>

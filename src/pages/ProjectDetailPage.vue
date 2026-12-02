@@ -1,0 +1,581 @@
+<script setup lang="ts">
+import { ref, computed, onMounted, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { useAppStore } from '../stores/app'
+import { api } from '../lib/api'
+import type { Project, Target, InferResult, BuildOption, TargetBuildConfig, DeployRun, Release } from '../types'
+
+const route = useRoute(); const router = useRouter(); const store = useAppStore()
+const id = computed(() => route.params.id as string)
+const project = ref<Project | null>(null)
+const targets = ref<Target[]>([])
+const inferring = ref(false)
+const infer = ref<InferResult | null>(null)
+const saving = ref(false)
+const showTargetDrawer = ref(false)
+const editingTarget = ref<Partial<Target> | null>(null)
+const editBuild = ref<TargetBuildConfig>({ installMode: 'inherit', installCmd: '', buildCmd: '', artifactPath: '' })
+const preview = ref<string[] | null>(null)
+
+const serverOptions = computed(() => store.servers)
+const serverName = (sid: string) => store.serverById[sid]?.name || sid
+
+const envLabel = (t?: string) => !t ? '测试' : t === 'prod' ? '生产' : t === 'preview' ? '预览' : t === 'test' ? '测试' : t
+const envBadge = (t?: string) => t === 'prod' ? 'badge--warning' : t === 'preview' ? 'badge--info' : t === 'test' ? 'badge--success' : ''
+
+const buildOptions = ref<BuildOption[]>([])
+const loadingBuildOptions = ref(false)
+
+const loadErr = ref('')
+async function load() {
+  loadErr.value = ''
+  try {
+    project.value = await api.getProject(id.value)
+    if (project.value?.buildConfig && project.value.buildConfig.runInstall === undefined) {
+      project.value.buildConfig.runInstall = true
+    }
+    if (project.value && !project.value.backupLocation) project.value.backupLocation = 'local'
+    await store.refreshServers()
+    targets.value = await api.listTargets(id.value)
+    if (project.value?.inferResult) infer.value = project.value.inferResult
+    await loadBuildOptions()
+  } catch(e:any) { loadErr.value = String(e?.message || e) }
+}
+
+async function loadBuildOptions() {
+  if (!project.value?.rootPath) return
+  loadingBuildOptions.value = true
+  try { buildOptions.value = await api.listBuildCommands(project.value.rootPath) }
+  catch { buildOptions.value = [] }
+  finally { loadingBuildOptions.value = false }
+}
+
+onMounted(load)
+watch(id, load)
+
+function pickProjectBuild(cmd: string) {
+  if (!project.value || !cmd) return
+  project.value.buildConfig.buildCmd = cmd
+  const opt = buildOptions.value.find(o => o.cmd === cmd)
+  if (opt?.artifactPath && !project.value.buildConfig.artifactPath?.trim()) {
+    project.value.buildConfig.artifactPath = opt.artifactPath
+  }
+}
+
+function pickTargetBuild(cmd: string) {
+  editBuild.value.buildCmd = cmd
+}
+
+const inheritedBuild = computed(() => {
+  const p = project.value
+  return {
+    runInstall: p?.buildConfig?.runInstall !== false,
+    installCmd: p?.buildConfig?.installCmd?.trim() || '',
+    buildCmd: p?.buildConfig?.buildCmd?.trim() || '',
+    artifactPath: p?.buildConfig?.artifactPath?.trim() || '',
+  }
+})
+
+const editingEffective = computed(() => {
+  const tb = editBuild.value
+  const mode = tb.installMode || 'inherit'
+  return {
+    runInstall: mode === 'run' ? true : mode === 'skip' ? false : inheritedBuild.value.runInstall,
+    installCmd: tb.installCmd?.trim() || inheritedBuild.value.installCmd,
+    buildCmd: tb.buildCmd?.trim() || inheritedBuild.value.buildCmd,
+    artifactPath: tb.artifactPath?.trim() || inheritedBuild.value.artifactPath,
+  }
+})
+
+const effectiveText = computed(() => {
+  const e = editingEffective.value
+  if (!e) return ''
+  const parts: string[] = []
+  if (e.installCmd) parts.push(e.runInstall ? e.installCmd : `(跳过安装) ${e.installCmd}`)
+  if (e.buildCmd) parts.push(e.buildCmd)
+  parts.push(`产物: ${e.artifactPath || '未配置'}`)
+  return parts.join(' → ')
+})
+
+async function runInfer() {
+  if (!project.value) return
+  inferring.value = true
+  saveErr.value = ''
+  try {
+    infer.value = await api.inferProject(project.value.rootPath)
+    if (project.value && infer.value) {
+      project.value.stackType = infer.value.stack
+      project.value.buildConfig.installCmd = infer.value.installCmd?.value || project.value.buildConfig.installCmd
+      project.value.buildConfig.buildCmd = infer.value.buildCmd?.value || project.value.buildConfig.buildCmd
+      project.value.buildConfig.artifactPath = infer.value.artifactPath?.value || project.value.buildConfig.artifactPath
+      project.value.buildConfig.packageManager = infer.value.packageManager?.value
+      project.value.inferResult = infer.value
+    }
+  } catch (e:any) { saveErr.value = String(e?.message || e) }
+  finally { inferring.value = false }
+}
+
+const saveErr = ref('')
+async function saveProject() {
+  if (!project.value) return
+  saving.value = true
+  saveErr.value = ''
+  try {
+    project.value = await api.saveProject(project.value)
+    await store.refreshProjects()
+  } catch (e:any) { saveErr.value = String(e?.message || e) }
+  finally { saving.value = false }
+}
+
+async function showPreview() {
+  if (!project.value) return
+  try { preview.value = await api.previewCommands(project.value) }
+  catch (e:any) { saveErr.value = String(e?.message || e) }
+}
+
+const targetErr = ref('')
+const ENV_PRESETS = ['test', 'preview', 'prod'] as const
+const envCustom = ref(false)
+const envSelectValue = computed(() => {
+  const t = editingTarget.value
+  if (!t) return 'test'
+  const tag = t.envTag ?? ''
+  return envCustom.value ? '__custom__' : (ENV_PRESETS as readonly string[]).includes(tag) ? tag : '__custom__'
+})
+function onEnvSelect(v: string) {
+  const t = editingTarget.value
+  if (!t) return
+  const tag = t.envTag ?? ''
+  if (v === '__custom__') {
+    envCustom.value = true
+    if ((ENV_PRESETS as readonly string[]).includes(tag)) t.envTag = ''
+  } else {
+    envCustom.value = false
+    t.envTag = v
+  }
+}
+
+function openTarget(t?: Target) {
+  targetErr.value = ''
+  editingTarget.value = t ? {
+    ...t,
+    postCommands: t.postCommands.map(c => ({...c})),
+    buildConfig: { installMode: 'inherit', installCmd: '', buildCmd: '', artifactPath: '', ...(t.buildConfig || {}) },
+    backupLocation: t.backupLocation ?? '',
+  } : {
+    projectId: id.value, serverId: store.servers[0]?.id || '', name: '', remoteDir: '',
+    deployMode: 'versioned', envTag: 'test', postCommands: [],
+    buildConfig: { installMode: 'inherit', installCmd: '', buildCmd: '', artifactPath: '' },
+    backupLocation: '',
+  }
+  envCustom.value = !!t && !(ENV_PRESETS as readonly string[]).includes(t.envTag)
+  editBuild.value = { installMode: 'inherit', installCmd: '', buildCmd: '', artifactPath: '', ...(editingTarget.value.buildConfig || {}) }
+  preview.value = null
+  showTargetDrawer.value = true
+}
+
+const savingTarget = ref(false)
+async function saveTarget() {
+  if (!editingTarget.value) return
+  targetErr.value = ''
+  savingTarget.value = true
+  try {
+    if (!editingTarget.value.name) {
+      const s = store.serverById[editingTarget.value.serverId || '']
+      const dir = (editingTarget.value.remoteDir || '').split('/').filter(Boolean).pop() || 'target'
+      editingTarget.value.name = s ? `${s.name} / ${dir}` : dir
+    }
+    editingTarget.value.buildConfig = { ...editBuild.value }
+    await api.saveTarget(editingTarget.value)
+    showTargetDrawer.value = false
+    await load(); await store.refreshTargets()
+  } catch (e:any) { targetErr.value = String(e?.message || e) }
+  finally { savingTarget.value = false }
+}
+
+async function removeTarget(tid: string) {
+  if (!confirm('删除该目标？这不会删除服务器或版本文件。')) return
+  try { await api.deleteTarget(tid); await load(); await store.refreshTargets() }
+  catch (e:any) { saveErr.value = String(e?.message || e) }
+}
+
+async function deployTarget(tid: string) {
+  if (!project.value) return
+  saveErr.value = ''
+  // 部署前先保存，确保“执行过的命令”就是记住的命令。
+  try {
+    project.value = await api.saveProject(project.value)
+    await store.refreshProjects()
+  } catch (e:any) {
+    saveErr.value = `保存项目失败：${String(e?.message || e)}`
+    return
+  }
+  const t = targets.value.find(x => x.id === tid)
+  if (t?.envTag === 'prod') {
+    const tb = t.buildConfig || {}
+    const buildCmd = tb.buildCmd?.trim() || project.value.buildConfig.buildCmd?.trim() || '未配置'
+    const artifact = tb.artifactPath?.trim() || project.value.buildConfig.artifactPath?.trim() || '未配置'
+    const installMode = tb.installMode || 'inherit'
+    const runInstall = installMode === 'run' ? true : installMode === 'skip' ? false : project.value.buildConfig.runInstall !== false
+    const install = project.value.buildConfig.installCmd?.trim()
+    const installText = !install ? '无' : runInstall ? install : `跳过（${install}）`
+    const ok = confirm(`即将部署到【生产环境】\n\n项目：${project.value.name}\n目标：${t.name}\n目录：${t.remoteDir}\n\n安装：${installText}\n构建：${buildCmd}\n产物：${artifact}\n\n确认继续？`)
+    if (!ok) return
+  }
+  try {
+    const run = await api.startDeploy(project.value.id, tid)
+    await store.refreshRuns()
+    router.push(`/runs/${run.id}`)
+  } catch (e:any) { saveErr.value = String(e?.message || e) }
+}
+
+async function previewTarget() {
+  if (!project.value || !editingTarget.value) return
+  try {
+    editingTarget.value.buildConfig = { ...editBuild.value }
+    preview.value = await api.previewCommands(project.value, editingTarget.value)
+    showTargetDrawer.value = false
+  } catch (e:any) { targetErr.value = String(e?.message || e) }
+}
+
+// ---- 目标记录 ----
+const recordsTarget = ref<Target | null>(null)
+const recordsRuns = ref<DeployRun[]>([])
+const recordsReleases = ref<Release[]>([])
+const recordsLoading = ref(false)
+const recordsErr = ref('')
+
+async function openRecords(t: Target) {
+  recordsTarget.value = t
+  recordsErr.value = ''
+  recordsLoading.value = true
+  try {
+    const [runs, rels] = await Promise.all([
+      api.listRuns(200),
+      api.listReleases({ targetId: t.id }),
+    ])
+    recordsRuns.value = runs.filter(r => r.targetId === t.id)
+    recordsReleases.value = rels
+  } catch (e:any) { recordsErr.value = String(e?.message || e) }
+  finally { recordsLoading.value = false }
+}
+
+const recordsTab = ref<'runs' | 'files'>('runs')
+const recordsRows = computed(() => recordsTab.value === 'runs' ? recordsRuns.value : recordsReleases.value)
+
+function runStatus(s?: string) {
+  if (s === 'SUCCESS') return { t: '成功', c: 'badge--success' }
+  if (s === 'FAILED') return { t: '失败', c: 'badge--danger' }
+  if (s === 'ABORTED') return { t: '已中止', c: 'badge--warning' }
+  if (s === 'CREATED' || s === 'RUNNING') return { t: '进行中', c: 'badge--accent badge--dot' }
+  return { t: s || '-', c: '' }
+}
+function fmtTime(ts?: number) {
+  if (!ts) return '-'
+  const d = new Date(ts)
+  const pad = (x:number) => String(x).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+function fmtBytes(n:number){ if(n<1024) return n+' B'; if(n<1048576) return (n/1024).toFixed(1)+' KB'; if(n<1073741824) return (n/1048576).toFixed(1)+' MB'; return (n/1073741824).toFixed(2)+' GB' }
+
+async function reveal(rel?: Release) {
+  if (!rel) return
+  recordsErr.value = ''
+  try { await api.revealPath(rel.artifactPath) }
+  catch (e:any) { recordsErr.value = String(e?.message || e) }
+}
+
+async function rollbackTo(rel: Release) {
+  if (!recordsTarget.value) return
+  if (store.targetById[rel.targetId]?.currentReleaseId === rel.id) return
+  const ok = confirm(`确认回滚？\n\n将用版本 ${rel.version} 的包替换线上当前内容。\n目标：${recordsTarget.value.name}\n目录：${recordsTarget.value.remoteDir}\n\n回滚过程可在运行记录中查看。`)
+  if (!ok) return
+  recordsErr.value = ''
+  try {
+    const run = await api.startRollback(rel.id, rel.targetId)
+    recordsTarget.value = null
+    await store.refreshRuns(); await store.refreshReleases(); await store.refreshTargets()
+    router.push(`/runs/${run.id}`)
+  } catch (e:any) { recordsErr.value = String(e?.message || e) }
+}
+function goRun(id: string) { router.push(`/runs/${id}`) }
+
+function addPostCmd() {
+  const t = editingTarget.value
+  if (!t) return
+  const list = t.postCommands ? [...t.postCommands] : []
+  list.push({ id: crypto.randomUUID(), cmd: '', ignoreError: false, timeoutSec: 60 })
+  t.postCommands = list
+}
+function removePostCmd(i: number) {
+  const t = editingTarget.value
+  if (!t?.postCommands) return
+  t.postCommands = t.postCommands.filter((_, idx) => idx !== i)
+}
+</script>
+
+<template>
+  <div v-if="project">
+    <div class="toolbar">
+      <div class="toolbar__title">
+        <button class="btn btn--ghost btn--sm" @click="router.push('/projects')">← 项目</button>
+        <span>{{ project.name }}</span>
+        <span class="stack" :class="`stack--${project.stackType}`">{{ project.stackType }}</span>
+      </div>
+      <div class="row row--gap">
+        <button class="btn btn--secondary btn--sm" @click="showPreview">预览命令</button>
+        <button class="btn btn--secondary btn--sm" @click="saveProject" :disabled="saving">保存</button>
+      </div>
+    </div>
+
+    <div class="body detail">
+      <div class="detail__col">
+        <div v-if="loadErr" class="notice notice--danger"><span class="notice__icon">!</span><div>{{ loadErr }}</div></div>
+        <div v-if="saveErr" class="notice notice--danger"><span class="notice__icon">!</span><div>{{ saveErr }}</div></div>
+        <div class="card">
+          <div class="card__head">
+            <div class="card__title">识别结果 <span v-if="infer" class="conf" :class="infer.confidence==='high'?'conf--high':infer.confidence==='medium'?'conf--mid':'conf--low'">{{ infer.confidence === 'high' ? '高置信度' : infer.confidence === 'medium' ? '中置信度' : '低置信度' }}</span></div>
+            <button class="btn btn--secondary btn--sm" @click="runInfer" :disabled="inferring">{{ inferring ? '识别中…' : '重新识别' }}</button>
+          </div>
+          <div class="card__body" style="display:flex;flex-direction:column;gap:var(--s-4)">
+            <div v-if="infer" class="row row--gap" style="flex-wrap:wrap">
+              <span v-for="e in infer.evidence" :key="e" class="src-tag">{{ e }}</span>
+              <span v-if="!infer.evidence.length" class="faint">未命中特征文件，请手动配置。</span>
+            </div>
+            <div class="field-row">
+              <label class="infer-field"><div class="infer-field__label">技术栈</div>
+                <select v-model="project.stackType" class="select"><option value="vue">vue</option><option value="node">node</option><option value="php">php</option><option value="java">java</option><option value="unknown">unknown</option></select>
+              </label>
+              <label class="infer-field"><div class="infer-field__label">包管理器</div><input v-model="project.buildConfig.packageManager" class="input mono" placeholder="npm / pnpm / yarn / maven..." /></label>
+              <div class="infer-field" style="grid-column:1/-1">
+                <label class="check">
+                  <input type="checkbox" v-model="project.buildConfig.runInstall">
+                  <span class="check__box"></span>
+                  <span>执行安装命令</span>
+                </label>
+                <span class="hint">本地依赖已安装时可关闭，部署时会跳过安装步骤（命令仍保留）。</span>
+              </div>
+              <label class="infer-field" style="grid-column:1/-1"><div class="infer-field__label">安装命令</div><input v-model="project.buildConfig.installCmd" class="input mono" :disabled="project.buildConfig.runInstall === false" placeholder="如 pnpm install --frozen-lockfile" /></label>
+              <label class="infer-field" style="grid-column:1/-1">
+                <div class="infer-field__label">构建命令</div>
+                <select class="select" :value="project.buildConfig.buildCmd || ''" @change="pickProjectBuild(($event.target as HTMLSelectElement).value)">
+                  <option value="">{{ loadingBuildOptions ? '读取配置中…' : '从配置文件选择命令…' }}</option>
+                  <option v-for="o in buildOptions" :key="o.cmd" :value="o.cmd">{{ o.label }}（{{ o.source }}）</option>
+                  <option v-if="project.buildConfig.buildCmd && !buildOptions.some(o => o.cmd === project!.buildConfig.buildCmd)" :value="project.buildConfig.buildCmd">自定义 / 已失效：{{ project.buildConfig.buildCmd }}</option>
+                </select>
+                <input v-model="project.buildConfig.buildCmd" class="input mono" placeholder="选择后仍可手动修改，如 pnpm build" />
+              </label>
+              <label class="infer-field"><div class="infer-field__label">产物路径</div><input v-model="project.buildConfig.artifactPath" class="input mono" placeholder="dist / build / target..." /></label>
+              <label class="infer-field"><div class="infer-field__label">依赖策略</div>
+                <select v-model="project.depStrategy" class="select"><option value="remote">远端安装</option><option value="local">本地随包上传</option></select>
+              </label>
+            </div>
+            <div v-if="infer?.warnings?.length" class="notice notice--warn"><span class="notice__icon">!</span><div><div v-for="w in infer.warnings" :key="w">{{ w }}</div></div></div>
+            <div v-if="preview" class="cmd-block"><div v-for="(c,i) in preview" :key="i" class="cmd-block__row"><span class="cmd-block__cwd">{{ i+1 }}</span><span class="cmd-block__cmd grow">{{ c }}</span></div></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card__head"><div class="card__title">目标 <span class="badge">{{ targets.length }}</span></div><button class="btn btn--secondary btn--sm" @click="openTarget()">+ 添加目标</button></div>
+          <div class="card__body" style="display:flex;flex-direction:column;gap:var(--s-2)">
+            <div v-if="!targets.length" class="empty" style="padding:var(--s-6)"><div class="empty__title">还没有目标</div><div class="empty__desc">先在「服务器」页配好主机，再在这里只填目录。</div></div>
+            <div v-for="t in targets" :key="t.id" class="target">
+              <div class="target__main">
+                <div class="target__name">{{ t.name }} <span class="badge" :class="envBadge(t.envTag)">{{ envLabel(t.envTag) }}</span></div>
+                <div class="target__addr">{{ serverName(t.serverId) }} · <span class="mono">{{ t.remoteDir }}</span> · {{ t.deployMode==='versioned'?'版本目录':'覆盖' }}</div>
+                <div v-if="t.buildConfig?.buildCmd || t.buildConfig?.artifactPath" class="target__addr">
+                  构建：<span class="mono">{{ t.buildConfig?.buildCmd || '继承项目' }}</span>
+                  · 产物：<span class="mono">{{ t.buildConfig?.artifactPath || '继承项目' }}</span>
+                </div>
+              </div>
+              <div class="row row--gap">
+                <button class="btn btn--ghost btn--sm" @click="openRecords(t)">记录</button>
+                <button class="btn btn--ghost btn--sm" @click="openTarget(t)">编辑</button>
+                <button class="btn btn--ghost btn--sm" @click="removeTarget(t.id)">删除</button>
+                <button class="btn btn--primary btn--sm" @click="deployTarget(t.id)">部署</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="detail__col">
+        <div class="card">
+          <div class="card__head"><div class="card__title">项目信息</div></div>
+          <div class="card__body" style="display:flex;flex-direction:column;gap:var(--s-3)">
+            <label class="field"><span class="label">名称</span><input v-model="project.name" class="input" /></label>
+            <label class="field"><span class="label">根目录</span><input v-model="project.rootPath" class="input mono" /></label>
+            <div class="hint">版本备份位置在「目标」设置里按目标选择（本地版本库 / 线上目标目录）。路径、命令、版本号等技术数据使用等宽字体显示。</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div v-if="showTargetDrawer && editingTarget" class="drawer-host">
+      <div class="scrim" @click="showTargetDrawer=false"></div>
+      <div class="drawer">
+        <div class="drawer__head">
+          <div><div class="drawer__title">{{ editingTarget.id ? '编辑目标' : '添加目标' }}</div><div class="hint">只选服务器 + 填目录。主机和凭据在「服务器」页集中管理。</div></div>
+          <button class="btn btn--ghost btn--sm btn--icon" @click="showTargetDrawer=false">✕</button>
+        </div>
+        <div class="drawer__body" style="display:flex;flex-direction:column;gap:var(--s-4)">
+          <div v-if="targetErr" class="notice notice--danger"><span class="notice__icon">!</span><div>{{ targetErr }}</div></div>
+          <label class="field"><span class="label">服务器</span>
+            <select v-model="editingTarget.serverId" class="select">
+              <option value="" disabled>选择服务器</option>
+              <option v-for="s in serverOptions" :key="s.id" :value="s.id">{{ s.name }} · {{ s.host }}:{{ s.port }}</option>
+            </select>
+            <span class="hint" v-if="!serverOptions.length">还没有服务器，先去 <router-link to="/servers" style="color:var(--accent)">服务器页</router-link> 新建。</span>
+          </label>
+          <label class="field"><span class="label">远端目录</span><input v-model="editingTarget.remoteDir" class="input mono" placeholder="/www/site-a" /></label>
+          <label class="field"><span class="label">目标名称</span><input v-model="editingTarget.name" class="input" placeholder="留空自动生成" /></label>
+          <div class="field-row">
+            <label class="field"><span class="label">环境标签</span>
+              <div class="row row--gap">
+                <select :value="envSelectValue" @change="onEnvSelect(($event.target as HTMLSelectElement).value)" class="select">
+                  <option value="test">测试</option>
+                  <option value="preview">预览</option>
+                  <option value="prod">生产</option>
+                  <option value="__custom__">自定义…</option>
+                </select>
+                <input v-if="envCustom" v-model="editingTarget.envTag" class="input" style="min-width:0" placeholder="如 staging / uat" />
+              </div>
+            </label>
+            <label class="field"><span class="label">备份位置</span>
+              <select v-model="editingTarget.backupLocation" class="select">
+                <option value="">继承项目（{{ project.backupLocation === 'remote' ? '线上目标目录' : '本地版本库' }}）</option>
+                <option value="local">本地版本库</option>
+                <option value="remote">线上目标目录</option>
+              </select>
+            </label>
+          </div>
+          <div class="hint">部署方式：产物直接解压到你填写的目标目录，不生成 releases / current 等额外目录；版本备份存到上面选择的本地版本库或线上目录。</div>
+          <div v-if="editingTarget.envTag==='prod'" class="notice notice--warn"><span class="notice__icon">!</span><div>生产目标部署前会要求二次确认，并显示目标、目录和将执行的构建配置与后置命令。</div></div>
+
+          <div class="build-override">
+            <div class="row row--between">
+              <span class="label">构建配置（留空继承项目）</span>
+              <button class="btn btn--ghost btn--sm" @click="previewTarget">预览生效命令</button>
+            </div>
+            <label class="field" style="margin-top:var(--s-2)"><span class="label">安装</span>
+              <select v-model="editBuild.installMode" class="select">
+                <option value="inherit">继承项目（{{ inheritedBuild.runInstall ? '执行' : '跳过' }}）</option>
+                <option value="run">执行安装</option>
+                <option value="skip">跳过安装</option>
+              </select>
+            </label>
+            <label class="field" style="margin-top:var(--s-2)"><span class="label">安装命令</span>
+              <input v-model="editBuild.installCmd" class="input mono" :placeholder="inheritedBuild.installCmd || '继承项目（未配置）'" />
+            </label>
+            <label class="field" style="margin-top:var(--s-2)"><span class="label">构建命令</span>
+              <select class="select" :value="editBuild.buildCmd || ''" @change="pickTargetBuild(($event.target as HTMLSelectElement).value)">
+                <option value="">继承项目（{{ inheritedBuild.buildCmd || '未配置' }}）</option>
+                <option v-for="o in buildOptions" :key="o.cmd" :value="o.cmd">{{ o.label }}（{{ o.source }}）</option>
+                <option v-if="editBuild.buildCmd && !buildOptions.some(o => o.cmd === editBuild.buildCmd)" :value="editBuild.buildCmd">自定义 / 已失效：{{ editBuild.buildCmd }}</option>
+              </select>
+              <input v-model="editBuild.buildCmd" class="input mono" :placeholder="inheritedBuild.buildCmd || '继承项目（未配置）'" />
+            </label>
+            <label class="field" style="margin-top:var(--s-2)"><span class="label">产物路径</span>
+              <input v-model="editBuild.artifactPath" class="input mono" :placeholder="inheritedBuild.artifactPath || '继承项目（如 dist）'" />
+            </label>
+            <div class="hint" style="margin-top:var(--s-2)">当前生效：<span class="mono">{{ effectiveText }}</span></div>
+          </div>
+
+          <div class="field">
+            <div class="row row--between"><span class="label">后置命令</span><button class="btn btn--ghost btn--sm" @click="addPostCmd">+ 添加</button></div>
+            <div v-for="(c,i) in editingTarget.postCommands" :key="c.id" style="display:grid;grid-template-columns:1fr auto auto auto;gap:var(--s-2);margin-top:var(--s-2);align-items:center">
+              <input v-model="c.cmd" class="input mono" placeholder="pm2 restart app" />
+              <input v-model.number="c.timeoutSec" class="input mono" style="width:76px" type="number" min="1" />
+              <label class="check"><input type="checkbox" v-model="c.ignoreError"><span class="check__box"></span><span style="font-size:var(--t-xs)">忽略失败</span></label>
+              <button class="btn btn--ghost btn--sm" @click="removePostCmd(i)">删</button>
+            </div>
+          </div>
+        </div>
+        <div class="drawer__foot">
+          <button class="btn btn--ghost" @click="showTargetDrawer=false">取消</button>
+          <button class="btn btn--primary grow" @click="saveTarget" :disabled="savingTarget || !editingTarget.serverId || !editingTarget.remoteDir">{{ savingTarget ? '保存中…' : '保存目标' }}</button>
+        </div>
+      </div>
+    </div>
+
+    <div v-if="recordsTarget" class="overlay" @click.self="recordsTarget=null">
+      <div class="dialog" style="max-width:760px;max-height:80vh;display:flex;flex-direction:column">
+        <div class="dialog__head" style="display:flex;align-items:center;justify-content:space-between">
+          <div>
+            <div class="dialog__title">记录 · {{ recordsTarget.name }} <span class="badge" :class="envBadge(recordsTarget.envTag)">{{ envLabel(recordsTarget.envTag) }}</span></div>
+            <div class="faint" style="font-size:var(--t-xs);margin-top:4px"><span class="mono">{{ serverName(recordsTarget.serverId) }} · {{ recordsTarget.remoteDir }}</span></div>
+          </div>
+          <div class="row row--gap">
+            <button class="btn btn--secondary btn--sm" :class="{'btn--primary': recordsTab==='runs'}" @click="recordsTab='runs'">部署记录 {{ recordsRuns.length }}</button>
+            <button class="btn btn--secondary btn--sm" :class="{'btn--primary': recordsTab==='files'}" @click="recordsTab='files'">本地版本包 {{ recordsReleases.length }}</button>
+            <button class="btn btn--ghost btn--sm btn--icon" @click="recordsTarget=null">✕</button>
+          </div>
+        </div>
+        <div class="dialog__body" style="overflow:auto;padding-bottom:var(--s-5)">
+          <div v-if="recordsErr" class="notice notice--danger"><span class="notice__icon">!</span><div>{{ recordsErr }}</div></div>
+          <div v-if="recordsLoading" class="faint" style="padding:var(--s-4)">加载中…</div>
+          <div v-else-if="!recordsRows.length" class="empty" style="padding:var(--s-6)">
+            <div class="empty__title">{{ recordsTab==='runs' ? '还没有部署记录' : '还没有本地版本包' }}</div>
+            <div class="empty__desc">{{ recordsTab==='runs' ? '首次部署后会在这里看到每次部署/回滚的记录。' : '部署成功后，打包文件会按 日期/项目/环境 存入本地。' }}</div>
+          </div>
+
+          <table v-else-if="recordsTab==='runs'" class="table">
+            <thead><tr><th>时间</th><th>类型</th><th>状态</th><th>版本</th><th>说明</th><th></th></tr></thead>
+            <tbody>
+              <tr v-for="r in recordsRuns" :key="r.id">
+                <td class="mono" style="font-size:var(--t-sm)">{{ fmtTime(r.startedAt) }}</td>
+                <td><span class="badge" :class="r.type==='rollback'?'badge--warning':''">{{ r.type==='rollback'?'回滚':'部署' }}</span></td>
+                <td><span class="badge" :class="runStatus(r.status).c">{{ runStatus(r.status).t }}</span></td>
+                <td class="mono" style="font-size:var(--t-sm)">{{ store.releaseById[r.toReleaseId || r.releaseId || '']?.version || '-' }}</td>
+                <td style="max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" :title="r.errorMessage || ''">{{ r.errorMessage || (r.steps?.done?.status==='success' ? '部署完成' : '-') }}</td>
+                <td class="col-r"><button class="btn btn--ghost btn--sm" @click="goRun(r.id)">查看</button></td>              </tr>
+            </tbody>
+          </table>
+
+          <table v-else class="table">
+            <thead><tr><th>版本</th><th class="col-r">大小</th><th>打包时间</th><th>位置</th><th>存放路径</th><th></th></tr></thead>
+            <tbody>
+              <tr v-for="r in recordsReleases" :key="r.id">
+                <td class="mono cell-strong" style="font-size:var(--t-sm)">
+                  {{ r.version }}
+                  <div v-if="store.targetById[r.targetId]?.currentReleaseId === r.id" class="ver-live" style="margin-top:3px">当前线上</div>
+                </td>
+                <td class="col-r mono num" style="font-size:var(--t-sm)">{{ fmtBytes(r.sizeBytes) }}</td>
+                <td class="mono" style="font-size:var(--t-sm)">{{ fmtTime(r.createdAt) }}</td>
+                <td><span class="badge" :class="(r.location || 'local')==='remote'?'badge--info':''">{{ (r.location || 'local')==='remote'?'线上':'本地' }}</span></td>
+                <td><div class="mono rec-path" :title="r.artifactPath">{{ r.artifactPath }}</div></td>
+                <td class="col-r" style="white-space:nowrap">
+                  <button
+                    class="btn btn--ghost btn--sm"
+                    :disabled="store.targetById[r.targetId]?.currentReleaseId === r.id || r.status !== 'AVAILABLE'"
+                    @click="rollbackTo(r)"
+                  >{{ store.targetById[r.targetId]?.currentReleaseId === r.id ? '已在线' : '回滚到此处' }}</button>
+                  <button v-if="(r.location || 'local') !== 'remote'" class="btn btn--ghost btn--sm" @click="reveal(r)">文件位置</button>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.toolbar { position:sticky; top:0; z-index:10; display:flex; align-items:center; justify-content:space-between; gap:var(--s-4); height:52px; padding:0 var(--s-7); border-bottom:1px solid var(--border-subtle); background:color-mix(in srgb, var(--bg-base) 88%, transparent); backdrop-filter:blur(10px); }
+.toolbar__title { font-size:var(--t-md); font-weight:600; display:flex; align-items:center; gap:var(--s-3); }
+.body { padding: var(--s-6) var(--s-7) var(--s-8); }
+.detail { display:grid; grid-template-columns:minmax(0,1fr) 360px; gap:var(--s-5); align-items:start; }
+.detail__col { display:flex; flex-direction:column; gap:var(--s-4); }
+.field { display:flex; flex-direction:column; gap:var(--s-2); }
+.field-row { display:grid; grid-template-columns:1fr 1fr; gap:var(--s-4); }
+.infer-field { display:flex; flex-direction:column; gap:var(--s-2); }
+.infer-field__label { font-size:var(--t-sm); color:var(--text-secondary); font-weight:500; }
+.target { display:flex; align-items:center; gap:var(--s-3); padding:var(--s-3) var(--s-4); background:var(--bg-inset); border:1px solid var(--border-subtle); border-radius:var(--r-sm); }
+.target__main { flex:1; min-width:0; }
+.target__name { font-size:var(--t-base); font-weight:500; display:flex; align-items:center; gap:var(--s-2); }
+.target__addr { font-family:var(--font-mono); font-size:var(--t-2xs); color:var(--text-tertiary); margin-top:2px; }
+.build-override { display:flex; flex-direction:column; padding:var(--s-3) var(--s-4); background:var(--bg-inset); border:1px solid var(--border-subtle); border-radius:var(--r-sm); }
+.rec-path { font-size:var(--t-2xs); color:var(--text-tertiary); max-width:280px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.ver-live { font-size:var(--t-2xs); color:var(--success); }
+</style>

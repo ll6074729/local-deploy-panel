@@ -1,0 +1,1611 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>LDP 设计规范系统 v1.0</title>
+<link rel="stylesheet" href="ui-kit.css">
+<style>
+  /* ---- 文档外壳 ---- */
+  .ds-layout { display: flex; min-height: 100vh; }
+  .ds-nav {
+    width: 232px; flex: none;
+    border-right: 1px solid var(--border-subtle);
+    background: var(--bg-surface);
+    padding: var(--s-5) 0;
+    position: sticky; top: 0; height: 100vh; overflow-y: auto;
+  }
+  .ds-brand { padding: 0 var(--s-5) var(--s-4); }
+  .ds-brand__mark {
+    display: flex; align-items: center; gap: var(--s-3);
+    font-size: var(--t-md); font-weight: 600; letter-spacing: -0.01em;
+  }
+  .ds-brand__logo {
+    width: 22px; height: 22px; border-radius: var(--r-sm);
+    background: var(--accent); color: var(--accent-ink);
+    display: grid; place-items: center;
+    font-family: var(--font-mono); font-size: 11px; font-weight: 700;
+  }
+  .ds-brand__ver { font-size: var(--t-xs); color: var(--text-tertiary); margin-top: 3px; padding-left: 28px; }
+  .ds-nav__group { padding: var(--s-4) var(--s-3) var(--s-1); }
+  .ds-nav__label {
+    padding: 0 var(--s-3) var(--s-2);
+    font-size: var(--t-2xs); letter-spacing: 0.08em; text-transform: uppercase;
+    color: var(--text-disabled); font-weight: 600;
+  }
+  .ds-nav a {
+    display: block; padding: 5px var(--s-3);
+    font-size: var(--t-base); color: var(--text-secondary);
+    border-radius: var(--r-xs); margin-bottom: 1px;
+    transition: all var(--dur-fast) var(--ease);
+  }
+  .ds-nav a:hover { background: var(--bg-hover); color: var(--text-primary); }
+  .ds-nav a.is-active { background: var(--accent-weak); color: var(--accent); }
+
+  .ds-main { flex: 1; min-width: 0; }
+  .ds-topbar {
+    position: sticky; top: 0; z-index: 20;
+    display: flex; align-items: center; justify-content: space-between;
+    gap: var(--s-4);
+    height: 52px; padding: 0 var(--s-8);
+    border-bottom: 1px solid var(--border-subtle);
+    background: color-mix(in srgb, var(--bg-base) 86%, transparent);
+    backdrop-filter: blur(12px);
+  }
+  .ds-content { padding: var(--s-8) var(--s-8) var(--s-11); max-width: 1080px; }
+
+  .ds-section { padding-top: var(--s-8); scroll-margin-top: 64px; }
+  .ds-section + .ds-section { border-top: 1px solid var(--border-subtle); margin-top: var(--s-9); }
+  .ds-h2 {
+    font-size: var(--t-xl); font-weight: 600; letter-spacing: -0.02em;
+    display: flex; align-items: baseline; gap: var(--s-3);
+  }
+  .ds-h2__idx {
+    font-family: var(--font-mono); font-size: var(--t-sm);
+    color: var(--accent); font-weight: 500;
+  }
+  .ds-h2__note { font-size: var(--t-base); font-weight: 400; color: var(--text-tertiary); margin-left: auto; }
+  .ds-h3 {
+    font-size: var(--t-md); font-weight: 600; margin: var(--s-7) 0 var(--s-3);
+    display: flex; align-items: center; gap: var(--s-3);
+  }
+  .ds-h3::before {
+    content: ""; width: 3px; height: 13px; border-radius: 2px;
+    background: var(--accent); flex: none;
+  }
+  .ds-p { font-size: var(--t-base); color: var(--text-secondary); line-height: var(--lh-loose); max-width: 74ch; margin-top: var(--s-3); }
+  .ds-lead { font-size: var(--t-md); color: var(--text-secondary); line-height: var(--lh-loose); max-width: 70ch; margin-top: var(--s-3); }
+
+  /* 演示容器 */
+  .demo {
+    margin-top: var(--s-4);
+    background: var(--bg-surface);
+    border: 1px solid var(--border-default);
+    border-radius: var(--r-md);
+    overflow: hidden;
+  }
+  .demo__stage {
+    display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-4);
+    padding: var(--s-5);
+  }
+  .demo__stage--col { flex-direction: column; align-items: stretch; }
+  .demo__stage--grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: var(--s-4); align-items: start; }
+  .demo__meta {
+    display: flex; align-items: center; justify-content: space-between; gap: var(--s-4);
+    padding: var(--s-2) var(--s-4);
+    border-top: 1px solid var(--border-subtle);
+    background: var(--bg-inset);
+    font-family: var(--font-mono); font-size: var(--t-xs); color: var(--text-tertiary);
+  }
+  .demo__meta b { color: var(--text-secondary); font-weight: 500; }
+  .demo__cap {
+    padding: var(--s-2) var(--s-4);
+    font-size: var(--t-xs); color: var(--text-tertiary);
+    border-bottom: 1px solid var(--border-subtle);
+    background: var(--bg-inset);
+  }
+  .demo__cell { display: flex; flex-direction: column; gap: var(--s-2); }
+  .demo__cell > .demo__h { font-size: var(--t-2xs); color: var(--text-disabled); letter-spacing: 0.04em; text-transform: uppercase; }
+
+  /* 色板 */
+  .swatches { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--s-3); }
+  .swatches--5 { grid-template-columns: repeat(5, 1fr); }
+  .swatch { border: 1px solid var(--border-default); border-radius: var(--r-sm); overflow: hidden; background: var(--bg-surface); }
+  .swatch__chip {
+    height: 54px;
+    border-bottom: 1px solid var(--border-subtle);
+    /* 内描边保证深色背景下低对比色块仍可见其边界 */
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,0.07);
+  }
+  :root[data-theme="light"] .swatch__chip { box-shadow: inset 0 0 0 1px rgba(15,23,42,0.07); }
+  .swatch__body { padding: var(--s-2) var(--s-3); }
+  .swatch__name { font-size: var(--t-sm); font-weight: 500; color: var(--text-primary); }
+  .swatch__var { font-family: var(--font-mono); font-size: var(--t-2xs); color: var(--text-tertiary); margin-top: 1px; word-break: break-all; }
+
+  /* 字号阶梯 */
+  .type-row {
+    display: flex; align-items: baseline; gap: var(--s-5);
+    padding: var(--s-3) 0;
+    border-bottom: 1px dashed var(--border-subtle);
+  }
+  .type-row:last-child { border-bottom: none; }
+  .type-row__meta {
+    width: 150px; flex: none;
+    font-family: var(--font-mono); font-size: var(--t-2xs); color: var(--text-tertiary);
+    display: flex; flex-direction: column; gap: 1px;
+  }
+  .type-row__meta b { color: var(--text-secondary); font-size: var(--t-xs); font-weight: 500; }
+  .type-row__sample { flex: 1; min-width: 0; color: var(--text-primary); }
+
+  /* 表格型对照 */
+  .spec-table { width: 100%; border-collapse: collapse; margin-top: var(--s-4); font-size: var(--t-base); }
+  .spec-table th {
+    text-align: left; font-size: var(--t-xs); font-weight: 500; color: var(--text-tertiary);
+    padding: var(--s-2) var(--s-3); border-bottom: 1px solid var(--border-default);
+    letter-spacing: 0.02em; white-space: nowrap;
+  }
+  .spec-table td {
+    padding: var(--s-2) var(--s-3); border-bottom: 1px solid var(--border-subtle);
+    color: var(--text-secondary); vertical-align: top;
+  }
+  .spec-table td code, .ds-p code, .spec-li code {
+    font-family: var(--font-mono); font-size: 0.92em;
+    background: var(--bg-inset); border: 1px solid var(--border-subtle);
+    padding: 1px 4px; border-radius: var(--r-xs); color: var(--text-primary);
+  }
+  .spec-table td:first-child { color: var(--text-primary); font-weight: 500; white-space: nowrap; }
+
+  /* 原则卡 */
+  .principles { display: grid; grid-template-columns: repeat(2, 1fr); gap: var(--s-3); margin-top: var(--s-4); }
+  .principle {
+    padding: var(--s-4) var(--s-5);
+    background: var(--bg-surface);
+    border: 1px solid var(--border-default);
+    border-radius: var(--r-md);
+    border-left: 2px solid var(--accent);
+  }
+  .principle__n {
+    font-family: var(--font-mono); font-size: var(--t-2xs); color: var(--accent);
+    letter-spacing: 0.08em;
+  }
+  .principle__t { font-size: var(--t-md); font-weight: 600; margin-top: var(--s-2); }
+  .principle__d { font-size: var(--t-sm); color: var(--text-secondary); line-height: var(--lh-base); margin-top: var(--s-2); }
+
+  .spec-li { font-size: var(--t-base); color: var(--text-secondary); line-height: var(--lh-loose); margin: 0; padding-left: 18px; }
+  .spec-li li { margin-bottom: var(--s-1); }
+  .spec-li li::marker { color: var(--text-disabled); }
+
+  @media (max-width: 900px) {
+    .ds-nav { display: none; }
+    .ds-content, .ds-topbar { padding-left: var(--s-5); padding-right: var(--s-5); }
+    .principles { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+
+<div class="ds-layout">
+
+  <!-- ─── 侧栏 ─── -->
+  <aside class="ds-nav">
+    <div class="ds-brand">
+      <div class="ds-brand__mark">
+        <span class="ds-brand__logo">L</span>
+        <span>LDP 设计系统</span>
+      </div>
+      <div class="ds-brand__ver">v1.4 · 2026-12-01</div>
+    </div>
+
+    <div class="ds-nav__group">
+      <div class="ds-nav__label">基础</div>
+      <a href="#principle" class="is-active">设计原则</a>
+      <a href="#color">色彩系统</a>
+      <a href="#type">字体系统</a>
+      <a href="#space">间距与圆角</a>
+      <a href="#motion">动效规范</a>
+    </div>
+
+    <div class="ds-nav__group">
+      <div class="ds-nav__label">组件</div>
+      <a href="#btn">按钮</a>
+      <a href="#form">表单控件</a>
+      <a href="#badge">徽标与标识</a>
+      <a href="#card">卡片与容器</a>
+      <a href="#stepper">进度反馈</a>
+      <a href="#log">日志查看器</a>
+      <a href="#table">表格</a>
+      <a href="#dialog">对话框与抽屉</a>
+      <a href="#feedback">反馈与状态</a>
+      <a href="#rollback">版本与回滚</a>
+    </div>
+
+    <div class="ds-nav__group">
+      <div class="ds-nav__label">规范</div>
+      <a href="#a11y">可访问性</a>
+      <a href="#handoff">开发交付</a>
+    </div>
+  </aside>
+
+  <!-- ─── 正文 ─── -->
+  <div class="ds-main">
+    <div class="ds-topbar">
+      <div class="row row--gap">
+        <span class="badge badge--accent badge--dot">设计规范</span>
+        <span class="faint" style="font-size:var(--t-sm)">配合 PRD v1.5 · Tauri 2 + Vue 3 + shadcn-vue</span>
+      </div>
+      <button class="btn btn--secondary btn--sm" id="themeToggle">
+        <span id="themeLabel">切换浅色</span>
+      </button>
+    </div>
+
+    <div class="ds-content">
+
+      <!-- 设计原则 -->
+      <section class="ds-section" id="principle" style="padding-top:0">
+        <h1 style="font-size:var(--t-3xl);font-weight:600;letter-spacing:-0.03em;line-height:1.2">
+          一套为「可观测部署」而生的<br>界面语言
+        </h1>
+        <p class="ds-lead">
+          LDP 是一个本地部署工具。它的全部价值集中在两件事：<b style="color:var(--text-primary)">让操作足够快</b>，
+          和<b style="color:var(--text-primary)">让过程足够透明</b>。
+          因此这套设计系统不做装饰性的表达，把视觉预算全部投给状态、数据与进度。
+        </p>
+
+        <div class="principles">
+          <div class="principle">
+            <div class="principle__n">01 / STATE FIRST</div>
+            <div class="principle__t">状态是界面的主语</div>
+            <div class="principle__d">
+              进行中、成功、失败、跳过、已中止——五种状态必须在 0.3 秒内被识别。
+              语义色只用于状态，不用于装饰，避免"颜色通货膨胀"。
+            </div>
+          </div>
+          <div class="principle">
+            <div class="principle__n">02 / MONO FOR DATA</div>
+            <div class="principle__t">技术数据一律等宽</div>
+            <div class="principle__d">
+              路径、命令、版本号、耗时、IP、端口全部使用等宽字体并开启表格数字。
+              一眼分辨 <span class="mono" style="color:var(--text-primary)">/www/site-a</span> 与
+              <span class="mono" style="color:var(--text-primary)">/www/site-b</span>，不靠逐字读。
+            </div>
+          </div>
+          <div class="principle">
+            <div class="principle__n">03 / STRUCTURE BY BORDER</div>
+            <div class="principle__t">层次靠边框，不靠阴影</div>
+            <div class="principle__d">
+              这是每天要看几十次的工具，阴影会累积成视觉噪音。
+              深色下用 1px 边框与 3% 的背景亮度差建立层级，只在浮层保留阴影。
+            </div>
+          </div>
+          <div class="principle">
+            <div class="principle__n">04 / DANGER IS LOUD</div>
+            <div class="principle__t">危险操作必须长得不一样</div>
+            <div class="principle__d">
+              生产部署、删除版本、删除目标不可与普通操作同色同形。
+              危险操作固定使用红系描边 + 反转填充的确认按钮，且默认焦点在"取消"。
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 色彩 -->
+      <section class="ds-section" id="color">
+        <h2 class="ds-h2">
+          <span class="ds-h2__idx">01</span> 色彩系统
+          <span class="ds-h2__note">深色为默认主题</span>
+        </h2>
+        <p class="ds-p">
+          色彩被严格分工：中性色负责结构，青绿（Teal）负责"可交互与进行中"，四种语义色负责结果状态。
+          主色不选用常见的蓝色，是因为蓝色在开发者工具中已被"链接"占满，用它做品牌色会与交互色混淆。
+        </p>
+
+        <h3 class="ds-h3">中性色（结构层）</h3>
+        <div class="swatches">
+          <div class="swatch"><div class="swatch__chip" style="background:var(--bg-base)"></div>
+            <div class="swatch__body"><div class="swatch__name">应用底</div><div class="swatch__var">--bg-base</div></div></div>
+          <div class="swatch"><div class="swatch__chip" style="background:var(--bg-surface)"></div>
+            <div class="swatch__body"><div class="swatch__name">卡片</div><div class="swatch__var">--bg-surface</div></div></div>
+          <div class="swatch"><div class="swatch__chip" style="background:var(--bg-elevated)"></div>
+            <div class="swatch__body"><div class="swatch__name">浮层</div><div class="swatch__var">--bg-elevated</div></div></div>
+          <div class="swatch"><div class="swatch__chip" style="background:var(--bg-inset)"></div>
+            <div class="swatch__body"><div class="swatch__name">凹陷区</div><div class="swatch__var">--bg-inset</div></div></div>
+          <div class="swatch"><div class="swatch__chip" style="background:var(--border-subtle)"></div>
+            <div class="swatch__body"><div class="swatch__name">弱边框</div><div class="swatch__var">--border-subtle</div></div></div>
+          <div class="swatch"><div class="swatch__chip" style="background:var(--border-default)"></div>
+            <div class="swatch__body"><div class="swatch__name">默认边框</div><div class="swatch__var">--border-default</div></div></div>
+          <div class="swatch"><div class="swatch__chip" style="background:var(--border-strong)"></div>
+            <div class="swatch__body"><div class="swatch__name">强调边框</div><div class="swatch__var">--border-strong</div></div></div>
+          <div class="swatch"><div class="swatch__chip" style="background:var(--text-disabled)"></div>
+            <div class="swatch__body"><div class="swatch__name">禁用文字</div><div class="swatch__var">--text-disabled</div></div></div>
+        </div>
+
+        <h3 class="ds-h3">文字层级</h3>
+        <div class="demo">
+          <div class="demo__stage demo__stage--col gap-3">
+            <div style="color:var(--text-primary);font-size:var(--t-md)">主要文字 · 标题与关键数据 —— 项目名、版本号、日志正文</div>
+            <div style="color:var(--text-secondary);font-size:var(--t-base)">次要文字 · 说明与表格内容 —— 路径、描述、表单项</div>
+            <div style="color:var(--text-tertiary);font-size:var(--t-sm)">三级文字 · 元信息 —— 时间戳、来源标签、辅助说明</div>
+            <div style="color:var(--text-disabled);font-size:var(--t-sm)">禁用文字 · 不可用状态 —— 置灰按钮、跳过步骤</div>
+          </div>
+          <div class="demo__meta">
+            <span><b>对比度</b> primary 15.6:1 · secondary 6.9:1 · tertiary 3.9:1</span>
+            <span>WCAG AA 正文需 ≥ 4.5:1</span>
+          </div>
+        </div>
+
+        <h3 class="ds-h3">主色与语义色</h3>
+        <div class="swatches swatches--5">
+          <div class="swatch"><div class="swatch__chip" style="background:var(--accent)"></div>
+            <div class="swatch__body"><div class="swatch__name">主色 · 交互</div><div class="swatch__var">--accent</div></div></div>
+          <div class="swatch"><div class="swatch__chip" style="background:var(--success)"></div>
+            <div class="swatch__body"><div class="swatch__name">成功</div><div class="swatch__var">--success</div></div></div>
+          <div class="swatch"><div class="swatch__chip" style="background:var(--warning)"></div>
+            <div class="swatch__body"><div class="swatch__name">警告 · 需确认</div><div class="swatch__var">--warning</div></div></div>
+          <div class="swatch"><div class="swatch__chip" style="background:var(--danger)"></div>
+            <div class="swatch__body"><div class="swatch__name">失败 · 危险</div><div class="swatch__var">--danger</div></div></div>
+          <div class="swatch"><div class="swatch__chip" style="background:var(--info)"></div>
+            <div class="swatch__body"><div class="swatch__name">信息</div><div class="swatch__var">--info</div></div></div>
+        </div>
+
+        <h3 class="ds-h3">双主题取值对照</h3>
+        <table class="spec-table">
+          <thead><tr><th>语义</th><th>变量</th><th>深色</th><th>浅色</th><th>使用场景</th></tr></thead>
+          <tbody>
+            <tr><td>主色</td><td><code>--accent</code></td><td><code>#2DD4BF</code></td><td><code>#0D9488</code></td><td>主按钮、进行中步骤、焦点环、当前导航</td></tr>
+            <tr><td>成功</td><td><code>--success</code></td><td><code>#34D399</code></td><td><code>#059669</code></td><td>部署成功、已完成步骤、凭据校验通过</td></tr>
+            <tr><td>警告</td><td><code>--warning</code></td><td><code>#FBBF24</code></td><td><code>#D97706</code></td><td>中置信度、版本库将满、生产环境标签</td></tr>
+            <tr><td>失败</td><td><code>--danger</code></td><td><code>#F87171</code></td><td><code>#DC2626</code></td><td>部署失败、连接失败、不可逆操作</td></tr>
+            <tr><td>信息</td><td><code>--info</code></td><td><code>#7DD3FC</code></td><td><code>#0284C7</code></td><td>中性提示、文档跳转、帮助说明</td></tr>
+          </tbody>
+        </table>
+        <p class="ds-p" style="margin-top:var(--s-3)">
+          深色主题的主按钮使用<b style="color:var(--text-primary)">深色文字配亮青底</b>
+          （<code>--accent-ink</code>），而非白字——青绿与白字对比度仅 2.4:1，不达标；与深墨绿文字为 9.1:1，既合规又更锐利。
+          浅色主题反之，使用白字配深青底（5.4:1）。
+        </p>
+
+        <div class="notice notice--accent mt-4">
+          <span class="notice__icon">i</span>
+          <div>技术栈标识色（VUE / NODE / PHP / JAVA）为低饱和专用色，仅用于类型文字与小边框，
+            <b>禁止用作大面积背景或按钮填充</b>，以免与状态色争夺注意力。</div>
+        </div>
+      </section>
+
+      <!-- 字体 -->
+      <section class="ds-section" id="type">
+        <h2 class="ds-h2">
+          <span class="ds-h2__idx">02</span> 字体系统
+          <span class="ds-h2__note">双字族：UI + 等宽</span>
+        </h2>
+        <p class="ds-p">
+          只使用系统字体，不加载网络字体——这是桌面应用的硬要求（离线可用、启动无闪烁）。
+          macOS 走 SF Pro，Windows 走 Segoe UI，中文回退到苹方 / 微软雅黑，字重与度量足够接近。
+        </p>
+
+        <div class="demo">
+          <div class="demo__stage demo__stage--col gap-4">
+            <div>
+              <div class="faint" style="font-size:var(--t-2xs);letter-spacing:0.06em;text-transform:uppercase;margin-bottom:6px">UI 字族</div>
+              <div style="font-size:var(--t-lg);letter-spacing:-0.01em">项目投递器 · 把本地改动送到该去的地方</div>
+              <div class="mono faint" style="font-size:var(--t-xs);margin-top:4px">-apple-system → SF Pro Text → PingFang SC</div>
+            </div>
+            <div style="border-top:1px solid var(--border-subtle);padding-top:var(--s-4)">
+              <div class="faint" style="font-size:var(--t-2xs);letter-spacing:0.06em;text-transform:uppercase;margin-bottom:6px">等宽字族 · 所有技术数据</div>
+              <div class="mono" style="font-size:var(--t-md)">/www/site-a/releases/20261201-2200</div>
+              <div class="mono faint" style="font-size:var(--t-xs);margin-top:4px">SF Mono → JetBrains Mono → Consolas · 关闭连字</div>
+            </div>
+          </div>
+        </div>
+
+        <h3 class="ds-h3">字号阶梯</h3>
+        <div class="demo">
+          <div class="demo__stage demo__stage--col" style="gap:0">
+            <div class="type-row">
+              <div class="type-row__meta"><b>--t-3xl / 34px</b><span>页面主标题</span></div>
+              <div class="type-row__sample" style="font-size:var(--t-3xl);font-weight:600;letter-spacing:-0.03em;line-height:1.15">部署</div>
+            </div>
+            <div class="type-row">
+              <div class="type-row__meta"><b>--t-2xl / 27px</b><span>区块标题</span></div>
+              <div class="type-row__sample" style="font-size:var(--t-2xl);font-weight:600;letter-spacing:-0.02em">识别结果</div>
+            </div>
+            <div class="type-row">
+              <div class="type-row__meta"><b>--t-xl / 21px</b><span>统计数字</span></div>
+              <div class="type-row__sample mono" style="font-size:var(--t-xl);font-weight:500;font-variant-numeric:tabular-nums">12.4 GB</div>
+            </div>
+            <div class="type-row">
+              <div class="type-row__meta"><b>--t-lg / 17px</b><span>卡片标题</span></div>
+              <div class="type-row__sample" style="font-size:var(--t-lg);font-weight:600">官网 · 生产-站点A</div>
+            </div>
+            <div class="type-row">
+              <div class="type-row__meta"><b>--t-md / 14px</b><span>组件标题</span></div>
+              <div class="type-row__sample" style="font-size:var(--t-md);font-weight:600">构建配置</div>
+            </div>
+            <div class="type-row">
+              <div class="type-row__meta"><b>--t-base / 13px</b><span>正文默认</span></div>
+              <div class="type-row__sample" style="font-size:var(--t-base)">产物目录校验通过，开始打包并上传到目标服务器。</div>
+            </div>
+            <div class="type-row">
+              <div class="type-row__meta"><b>--t-sm / 12px</b><span>表格 / 日志</span></div>
+              <div class="type-row__sample" style="font-size:var(--t-sm)">最近部署 3 分钟前 · 目标 2 个 · 版本库占用 4.2 GB</div>
+            </div>
+            <div class="type-row">
+              <div class="type-row__meta"><b>--t-xs / 11px</b><span>标签 / 表头</span></div>
+              <div class="type-row__sample" style="font-size:var(--t-xs);letter-spacing:0.02em;text-transform:uppercase;color:var(--text-tertiary)">VERSION / TARGET / SIZE</div>
+            </div>
+            <div class="type-row">
+              <div class="type-row__meta"><b>--t-2xs / 10px</b><span>来源标签</span></div>
+              <div class="type-row__sample mono" style="font-size:var(--t-2xs);color:var(--text-tertiary)">⌁ pnpm-lock.yaml</div>
+            </div>
+          </div>
+          <div class="demo__meta">
+            <span><b>行高</b> tight 1.28 · base 1.55 · loose 1.72</span>
+            <span>数字一律 <b>tabular-nums</b></span>
+          </div>
+        </div>
+
+        <p class="ds-p">
+          <b style="color:var(--text-primary)">等宽字体的边界很清晰</b>：只要内容可能被逐字比对，就必须等宽——
+          远端路径、构建命令、版本号、耗时、IP:端口、日志、哈希。反过来说，散文、按钮文案、表单标签一律不用等宽。
+        </p>
+      </section>
+
+      <!-- 间距 -->
+      <section class="ds-section" id="space">
+        <h2 class="ds-h2">
+          <span class="ds-h2__idx">03</span> 间距、圆角与阴影
+          <span class="ds-h2__note">4px 基准</span>
+        </h2>
+        <p class="ds-p">
+          间距系统基于 4px 网格，共 11 档。桌面端信息密度高，最常用的是 8 / 12 / 16 三档；
+          24 以上只用于区块分隔，不用于组件内部。
+        </p>
+
+        <table class="spec-table">
+          <thead><tr><th>Token</th><th>值</th><th>典型用途</th></tr></thead>
+          <tbody>
+            <tr><td><code>--s-1</code></td><td>4px</td><td>图标与文字之间、徽标内边距</td></tr>
+            <tr><td><code>--s-2</code></td><td>6px</td><td>标签与输入框、紧凑行距</td></tr>
+            <tr><td><code>--s-3</code></td><td>8px</td><td>按钮内水平内边距、表单项之间</td></tr>
+            <tr><td><code>--s-4</code></td><td>12px</td><td>卡片头尾内边距、列表行高</td></tr>
+            <tr><td><code>--s-5</code></td><td>16px</td><td>卡片正文内边距、表单列间距</td></tr>
+            <tr><td><code>--s-6</code></td><td>20px</td><td>对话框内边距、分组间距</td></tr>
+            <tr><td><code>--s-7</code></td><td>24px</td><td>区块之间</td></tr>
+            <tr><td><code>--s-8</code></td><td>32px</td><td>页面左右留白</td></tr>
+            <tr><td><code>--s-10</code></td><td>48px</td><td>页面顶部留白</td></tr>
+          </tbody>
+        </table>
+
+        <h3 class="ds-h3">圆角</h3>
+        <div class="demo">
+          <div class="demo__stage">
+            <div class="demo__cell" style="align-items:center">
+              <div style="width:64px;height:44px;background:var(--bg-elevated);border:1px solid var(--border-default);border-radius:var(--r-xs)"></div>
+              <span class="faint" style="font-size:var(--t-2xs)">--r-xs 3px</span>
+            </div>
+            <div class="demo__cell" style="align-items:center">
+              <div style="width:64px;height:44px;background:var(--bg-elevated);border:1px solid var(--border-default);border-radius:var(--r-sm)"></div>
+              <span class="faint" style="font-size:var(--t-2xs)">--r-sm 5px</span>
+            </div>
+            <div class="demo__cell" style="align-items:center">
+              <div style="width:64px;height:44px;background:var(--bg-elevated);border:1px solid var(--border-default);border-radius:var(--r-md)"></div>
+              <span class="faint" style="font-size:var(--t-2xs)">--r-md 7px</span>
+            </div>
+            <div class="demo__cell" style="align-items:center">
+              <div style="width:64px;height:44px;background:var(--bg-elevated);border:1px solid var(--border-default);border-radius:var(--r-lg)"></div>
+              <span class="faint" style="font-size:var(--t-2xs)">--r-lg 10px</span>
+            </div>
+            <div class="demo__cell" style="align-items:center">
+              <div style="width:64px;height:44px;background:var(--bg-elevated);border:1px solid var(--border-default);border-radius:var(--r-xl)"></div>
+              <span class="faint" style="font-size:var(--t-2xs)">--r-xl 14px</span>
+            </div>
+          </div>
+          <div class="demo__meta">
+            <span><b>规则</b> 小控件 ≤ 26px 高用 xs · 常规控件 sm · 卡片 md · 浮层 lg~xl</span>
+          </div>
+        </div>
+
+        <p class="ds-p">
+          圆角偏小是刻意的：这是工程工具，不是消费级应用。3–7px 的圆角保持"精密"感，
+          一旦超过 12px 会显得软、与终端气质冲突。
+        </p>
+      </section>
+
+      <!-- 动效 -->
+      <section class="ds-section" id="motion">
+        <h2 class="ds-h2">
+          <span class="ds-h2__idx">04</span> 动效规范
+          <span class="ds-h2__note">短、少、有意义</span>
+        </h2>
+        <p class="ds-p">
+          所有动效都必须回答一个问题：它在传达什么状态变化？回答不出来的动效一律删除。
+          部署进行中的脉冲是唯一允许持续循环的动画。
+        </p>
+
+        <table class="spec-table">
+          <thead><tr><th>场景</th><th>时长</th><th>曲线</th><th>说明</th></tr></thead>
+          <tbody>
+            <tr><td>悬停 / 焦点</td><td>120ms</td><td><code>--ease</code></td><td>背景色、边框色变化，不做位移</td></tr>
+            <tr><td>展开 / 折叠</td><td>200ms</td><td><code>--ease</code></td><td>抽屉、对话框、详情展开</td></tr>
+            <tr><td>步骤状态切换</td><td>200ms</td><td><code>--ease</code></td><td>节点底色与文字色同步过渡</td></tr>
+            <tr><td>进行中脉冲</td><td>1900ms 循环</td><td><code>--ease</code></td><td>仅用于当前运行步骤的节点光环</td></tr>
+            <tr><td>日志新行</td><td>120ms</td><td>linear</td><td>仅淡入，不做滑入（避免长列表抖动）</td></tr>
+          </tbody>
+        </table>
+
+        <div class="notice mt-4">
+          <span class="notice__icon">!</span>
+          <div>必须响应 <code>prefers-reduced-motion</code>：开启减弱动效时，脉冲改为静态色块，
+            过渡时长降为 0。这是可访问性硬要求（PRD NFR-13）。</div>
+        </div>
+      </section>
+
+      <!-- 按钮 -->
+      <section class="ds-section" id="btn">
+        <h2 class="ds-h2">
+          <span class="ds-h2__idx">05</span> 按钮
+          <span class="ds-h2__note">4 变体 × 3 尺寸</span>
+        </h2>
+        <p class="ds-p">
+          一个界面里最多出现一个 primary 按钮。部署按钮不做常驻高亮——避免误触（PRD RK-09 的应对措施）。
+        </p>
+
+        <div class="demo">
+          <div class="demo__cap">变体</div>
+          <div class="demo__stage">
+            <button class="btn btn--primary">开始部署</button>
+            <button class="btn btn--secondary">测试连通</button>
+            <button class="btn btn--ghost">取消</button>
+            <button class="btn btn--danger">删除版本</button>
+            <button class="btn btn--secondary" disabled>已禁用</button>
+          </div>
+          <div class="demo__meta"><span><b>高度</b> 32px</span><span><b>字号</b> 13 / 500</span><span><b>圆角</b> 5px</span></div>
+        </div>
+
+        <div class="demo">
+          <div class="demo__cap">尺寸</div>
+          <div class="demo__stage">
+            <button class="btn btn--primary btn--sm">小号 26px</button>
+            <button class="btn btn--primary">中号 32px</button>
+            <button class="btn btn--primary btn--lg">大号 38px</button>
+            <button class="btn btn--secondary btn--icon" title="设置">⚙</button>
+            <button class="btn btn--ghost btn--icon btn--sm" title="更多">⋯</button>
+          </div>
+        </div>
+
+        <table class="spec-table">
+          <thead><tr><th>变体</th><th>用途</th><th>约束</th></tr></thead>
+          <tbody>
+            <tr><td>Primary</td><td>页面唯一主行动：开始部署、保存目标、确认回滚</td><td>每屏 ≤ 1 个</td></tr>
+            <tr><td>Secondary</td><td>并列选项：测试连通、取消、导出日志</td><td>可与 primary 并列</td></tr>
+            <tr><td>Ghost</td><td>低权重：关闭、更多、行内操作</td><td>悬停前无边框</td></tr>
+            <tr><td>Danger</td><td>不可逆操作：删除版本、删除目标</td><td>必须配合二次确认</td></tr>
+          </tbody>
+        </table>
+      </section>
+
+      <!-- 表单 -->
+      <section class="ds-section" id="form">
+        <h2 class="ds-h2">
+          <span class="ds-h2__idx">06</span> 表单控件
+          <span class="ds-h2__note">标签在上，错误在输入下方</span>
+        </h2>
+        <p class="ds-p">
+          目标配置是本产品表单最密集的地方（主机、端口、账号、认证方式、远端目录、部署模式、环境标签、后置命令）。
+          因此标签统一置于控件上方左对齐，不用占位的浮动标签——纵向扫读比横向对齐更快。
+        </p>
+
+        <div class="demo">
+          <div class="demo__stage demo__stage--grid">
+            <div class="field">
+              <label class="label">目标名称 <span class="req">*</span></label>
+              <input class="input" value="生产-站点A">
+              <span class="hint">用于区分同一项目的多个部署目录</span>
+            </div>
+            <div class="field">
+              <label class="label">主机地址 <span class="req">*</span></label>
+              <input class="input input--mono" value="10.0.12.34">
+              <span class="hint">支持 IP 或域名</span>
+            </div>
+            <div class="field">
+              <label class="label">端口</label>
+              <div class="input-group">
+                <span class="input-group__prefix">:</span>
+                <input class="input input--mono" value="22">
+                <span class="input-group__suffix">SSH</span>
+              </div>
+              <span class="hint">默认 22</span>
+            </div>
+            <div class="field">
+              <label class="label">远端目录 <span class="req">*</span></label>
+              <input class="input input--mono input--error" value="/">
+              <span class="hint hint--error">✕ 不允许部署到系统根目录</span>
+            </div>
+          </div>
+          <div class="demo__meta"><span><b>控件高度</b> 32px</span><span><b>内边距</b> 0 8px</span><span><b>错误态</b> 红边 + 红字，不用图标挤占空间</span></div>
+        </div>
+
+        <div class="demo">
+          <div class="demo__cap">选择与切换</div>
+          <div class="demo__stage" style="gap:var(--s-7)">
+            <div class="field" style="width:180px">
+              <label class="label">认证方式</label>
+              <div class="segment">
+                <button class="segment__item" aria-selected="true">密钥</button>
+                <button class="segment__item">密码</button>
+              </div>
+            </div>
+            <div class="field" style="width:180px">
+              <label class="label">部署模式</label>
+              <select class="select">
+                <option>版本目录模式（推荐）</option>
+                <option>覆盖模式</option>
+              </select>
+            </div>
+            <div class="col gap-3">
+              <label class="check"><input type="checkbox" checked><span class="check__box"></span>自动清理超出数量的版本</label>
+              <label class="check"><input type="checkbox"><span class="check__box"></span>失败时保留远端现场</label>
+            </div>
+            <div class="col gap-3">
+              <label class="check check--radio"><input type="radio" name="env" checked><span class="check__box"></span>生产环境</label>
+              <label class="check check--radio"><input type="radio" name="env"><span class="check__box"></span>测试环境</label>
+            </div>
+            <div class="row row--gap">
+              <button class="switch" aria-checked="true"></button>
+              <span style="font-size:var(--t-base)">启用后置命令</span>
+            </div>
+          </div>
+        </div>
+
+        <h3 class="ds-h3">后置命令编辑器（复合组件）</h3>
+        <div class="demo">
+          <div class="demo__stage demo__stage--col gap-3">
+            <div class="row row--gap" style="padding:var(--s-3);background:var(--bg-inset);border:1px solid var(--border-default);border-radius:var(--r-sm)">
+              <span class="mono faint" style="font-size:var(--t-xs);width:16px">1</span>
+              <input class="input input--mono grow" value="pm2 restart app" style="height:28px">
+              <label class="check" style="font-size:var(--t-sm)"><input type="checkbox"><span class="check__box"></span>失败忽略</label>
+              <button class="btn btn--ghost btn--sm btn--icon">✕</button>
+            </div>
+            <div class="row row--gap" style="padding:var(--s-3);background:var(--bg-inset);border:1px solid var(--border-default);border-radius:var(--r-sm)">
+              <span class="mono faint" style="font-size:var(--t-xs);width:16px">2</span>
+              <input class="input input--mono grow" value="nginx -s reload" style="height:28px">
+              <label class="check" style="font-size:var(--t-sm)"><input type="checkbox" checked><span class="check__box"></span>失败忽略</label>
+              <button class="btn btn--ghost btn--sm btn--icon">✕</button>
+            </div>
+            <button class="btn btn--ghost btn--sm" style="align-self:flex-start">+ 添加命令</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 徽标 -->
+      <section class="ds-section" id="badge">
+        <h2 class="ds-h2">
+          <span class="ds-h2__idx">07</span> 徽标与标识
+          <span class="ds-h2__note">四类语义，不可混用</span>
+        </h2>
+
+        <div class="demo">
+          <div class="demo__cap">状态徽标 · 结果与进程</div>
+          <div class="demo__stage">
+            <span class="badge badge--success badge--dot">成功</span>
+            <span class="badge badge--accent badge--dot">进行中</span>
+            <span class="badge badge--danger badge--dot">失败</span>
+            <span class="badge badge--warning badge--dot">待确认</span>
+            <span class="badge badge--dot">已跳过</span>
+            <span class="badge badge--info">回滚</span>
+          </div>
+        </div>
+
+        <div class="demo">
+          <div class="demo__cap">技术栈标识 · 低饱和专用色</div>
+          <div class="demo__stage">
+            <span class="stack stack--vue">VUE</span>
+            <span class="stack stack--node">NODE</span>
+            <span class="stack stack--php">PHP</span>
+            <span class="stack stack--java">JAVA</span>
+          </div>
+          <div class="demo__meta"><span>等宽 10px / 600 / 字距 0.04em</span><span>仅用于类型识别，禁止大面积填充</span></div>
+        </div>
+
+        <div class="demo">
+          <div class="demo__cap">置信度徽标 · 自动识别的信任级别</div>
+          <div class="demo__stage">
+            <span class="conf conf--high">高置信</span>
+            <span class="conf conf--mid">中置信</span>
+            <span class="conf conf--low">低置信</span>
+          </div>
+          <div class="demo__meta">
+            <span><b>高</b> 唯一明确特征</span><span><b>中</b> 多特征冲突或弱特征</span><span><b>低</b> 无特征文件</span>
+          </div>
+        </div>
+
+        <div class="demo">
+          <div class="demo__cap">来源标签 · 推断依据可追溯（本产品特有）</div>
+          <div class="demo__stage">
+            <span class="src-tag">pnpm-lock.yaml</span>
+            <span class="src-tag">vite.config.ts</span>
+            <span class="src-tag src-tag--custom">已自定义</span>
+          </div>
+          <div class="demo__meta"><span>虚线边框 = 系统推断</span><span>实线青边 = 用户手改</span></div>
+        </div>
+
+        <p class="ds-p">
+          来源标签是这套系统里最关键的小组件。它回答用户的疑问：<b style="color:var(--text-primary)">"你凭什么说我的构建命令是这个？"</b>
+          每个自动推断值旁边都必须有一个来源标签，点开可看到命中的文件路径。
+        </p>
+      </section>
+
+      <!-- 卡片 -->
+      <section class="ds-section" id="card">
+        <h2 class="ds-h2">
+          <span class="ds-h2__idx">08</span> 卡片与容器
+          <span class="ds-h2__note">head / body / foot 三段式</span>
+        </h2>
+
+        <div class="demo">
+          <div class="demo__stage demo__stage--col">
+            <div class="card">
+              <div class="card__head">
+                <div class="card__title">构建配置</div>
+                <button class="btn btn--ghost btn--sm">重新推断</button>
+              </div>
+              <div class="card__body">
+                <div class="col gap-4">
+                  <div class="field">
+                    <label class="label">安装命令</label>
+                    <input class="input input--mono" value="pnpm install --frozen-lockfile">
+                  </div>
+                  <div class="field">
+                    <label class="label">构建命令</label>
+                    <input class="input input--mono" value="pnpm run build">
+                  </div>
+                </div>
+              </div>
+              <div class="card__foot">
+                <span class="faint" style="font-size:var(--t-xs)">修改后将标记为「已自定义」</span>
+                <button class="btn btn--secondary btn--sm">预览命令</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <h3 class="ds-h3">识别结果卡（产品核心组件）</h3>
+        <p class="ds-p">
+          这是"自动识别"功能的视觉载体，也是本产品区别于普通部署脚本的地方。
+          它必须同时传达四件事：<b style="color:var(--text-primary)">是什么、有多确定、凭什么、能不能改</b>。
+        </p>
+
+        <div class="demo">
+          <div class="demo__stage demo__stage--col">
+            <div class="card" style="border-color:var(--accent-border)">
+              <div class="card__head">
+                <div class="card__title">
+                  <span class="stack stack--vue">VUE</span>
+                  识别结果
+                  <span class="conf conf--high">高置信</span>
+                </div>
+                <span class="faint mono" style="font-size:var(--t-xs)">扫描 6 个文件 · 0.4s</span>
+              </div>
+              <div class="card__body" style="display:flex;flex-direction:column;gap:var(--s-4)">
+                <div class="col gap-2">
+                  <span class="faint" style="font-size:var(--t-xs)">判定依据</span>
+                  <div class="row row--gap" style="flex-wrap:wrap">
+                    <span class="src-tag">package.json · 含 vue 依赖</span>
+                    <span class="src-tag">vite.config.ts</span>
+                  </div>
+                </div>
+                <div style="border-top:1px solid var(--border-subtle);padding-top:var(--s-4);display:grid;grid-template-columns:1fr 1fr;gap:var(--s-4)">
+                  <div class="field">
+                    <label class="label">包管理器 <span class="src-tag">pnpm-lock.yaml</span></label>
+                    <div class="row row--between" style="padding:0 var(--s-3);height:32px;background:var(--bg-inset);border:1px solid var(--border-default);border-radius:var(--r-sm)">
+                      <span class="mono" style="font-size:var(--t-sm)">pnpm 9.1</span>
+                      <span class="faint" style="font-size:var(--t-xs)">修改</span>
+                    </div>
+                  </div>
+                  <div class="field">
+                    <label class="label">产物路径 <span class="src-tag">vite.config.ts</span></label>
+                    <div class="row row--between" style="padding:0 var(--s-3);height:32px;background:var(--bg-inset);border:1px solid var(--border-default);border-radius:var(--r-sm)">
+                      <span class="mono" style="font-size:var(--t-sm)">dist</span>
+                      <span class="faint" style="font-size:var(--t-xs)">修改</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="card" style="border-color:var(--warning-border)">
+              <div class="card__head">
+                <div class="card__title">
+                  <span class="stack stack--php">PHP</span>
+                  识别结果
+                  <span class="conf conf--mid">中置信</span>
+                </div>
+              </div>
+              <div class="card__body">
+                <div class="notice notice--warn">
+                  <span class="notice__icon">!</span>
+                  <div>同时检测到 <code>pom.xml</code> 与 <code>package.json</code>，可能是前后端同仓。
+                    请确认要部署的部分——工具不会替你决定。</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+        <h3 class="ds-h3">服务器卡（主机凭证集中管理）</h3>
+        <p class="ds-p">
+          一张卡 = 一台可复用的服务器。核心设计意图是<b style="color:var(--text-primary)">把「能不能删」直接画出来</b>：
+          有目标引用时删除按钮置灰，用户不必点一次才知道删不掉。凭证摘要只显示用户、认证方式与指纹，永远不显示内容。
+        </p>
+
+        <div class="demo">
+          <div class="demo__cap">有引用：删除禁用，标签列出引用它的项目 / 目标</div>
+          <div class="demo__stage demo__stage--col" style="gap:var(--s-3)">
+            <div class="srv">
+              <div class="srv__main">
+                <div class="srv__id">
+                  <span class="srv__name">生产机 A</span>
+                  <span class="badge badge--success badge--dot">已连接</span>
+                  <span class="srv__host" style="margin-left:auto">10.0.12.34:22</span>
+                </div>
+                <div class="srv__meta">
+                  <span>deploy</span><span class="dot">·</span>
+                  <span>密钥 ed25519</span><span class="dot">·</span>
+                  <span class="mono">SHA256:9f2c…a41d</span><span class="dot">·</span>
+                  <span>3 分钟前测试通过</span>
+                </div>
+                <div class="srv__refs">
+                  <span style="font-size:var(--t-2xs);color:var(--text-tertiary)">被 2 个目标使用</span>
+                  <span class="ref-tag">官网 <span class="sep">/</span> 生产-站点A</span>
+                  <span class="ref-tag">企业站 <span class="sep">/</span> 生产</span>
+                </div>
+              </div>
+              <div class="srv__acts">
+                <button class="btn btn--ghost btn--sm">测试连接</button>
+                <button class="btn btn--secondary btn--sm">编辑</button>
+                <button class="btn btn--ghost btn--sm" disabled>删除</button>
+              </div>
+            </div>
+
+            <div class="srv srv--off">
+              <div class="srv__main">
+                <div class="srv__id">
+                  <span class="srv__name">旧测试机</span>
+                  <span class="badge">未验证</span>
+                  <span class="srv__host" style="margin-left:auto">192.168.1.88:22</span>
+                </div>
+                <div class="srv__meta">
+                  <span>root</span><span class="dot">·</span>
+                  <span>密钥 RSA</span><span class="dot">·</span>
+                  <span style="color:var(--warning)">从未连接成功</span>
+                </div>
+                <div class="srv__refs">
+                  <span style="font-size:var(--t-2xs);color:var(--text-tertiary)">没有目标在使用，可以安全删除</span>
+                </div>
+              </div>
+              <div class="srv__acts">
+                <button class="btn btn--ghost btn--sm">测试连接</button>
+                <button class="btn btn--secondary btn--sm">编辑</button>
+                <button class="btn btn--danger btn--sm">删除</button>
+              </div>
+            </div>
+          </div>
+          <div class="demo__meta">
+            <span><b>卡高</b> 自适应，三行结构</span>
+            <span><b>操作区</b> 左侧竖分隔线</span>
+            <span><b>禁用删除</b> 透明度 42%，靠标签解释原因</span>
+          </div>
+        </div>
+
+        <h3 class="ds-h3">服务器选择器（目标抽屉内）</h3>
+        <p class="ds-p">复用已有主机时，用户在这一处看到服务器名、地址和凭证摘要，右手边就是「+ 新建服务器」——两条路径都在同一个位置。</p>
+
+        <div class="demo">
+          <div class="demo__stage demo__stage--col" style="gap:var(--s-2)">
+            <div class="field">
+              <label class="label">服务器 <span class="req">*</span></label>
+              <div class="server-pick">
+                <span class="server-pick__name">生产机 A</span>
+                <span class="server-pick__host">10.0.12.34:22</span>
+                <span class="server-pick__caret">⌄</span>
+              </div>
+              <div class="pick-hint">
+                <span>deploy · 密钥 ed25519 · 已验证</span>
+                <button class="link-btn" style="margin-left:auto">+ 新建服务器</button>
+              </div>
+            </div>
+          </div>
+          <div class="demo__meta"><span><b>高度</b> 34px</span><span><b>hint 行</b> 左凭证摘要 / 右新建入口</span></div>
+        </div>
+      </section>
+
+      <!-- 进度反馈 -->
+      <section class="ds-section" id="stepper">
+        <h2 class="ds-h2">
+          <span class="ds-h2__idx">09</span> 进度反馈
+          <span class="ds-h2__note">两层：三阶段主视图 + 八步细节</span>
+        </h2>
+        <p class="ds-p">
+          用户的需求原话是"点击部署后可以看到执行到哪里了"。但内核真实有八个步骤，
+          直接摊开用户看不懂——「切换」「后置命令」「远端备份」都不是使用者语言。
+          所以拆成两层：<b>主视图三阶段</b>（准备、传输、上线，用户只关心这三件事），
+          <b>细节视图八步</b>（默认折叠，排查时才展开）。
+        </p>
+
+        <h3 class="ds-h3">主视图：三阶段</h3>
+        <p class="ds-p">每张卡自带进度条，当前阶段高亮；下方一句话回答"现在在干什么、还要多久"。阶段名必须是动词或动宾结构的大白话，不用技术术语。</p>
+
+        <div class="demo" style="padding:0;overflow:hidden">
+          <div class="demo__cap" style="padding:var(--s-3) var(--s-4) 0">进行中：准备已完成 → 传输 25% → 上线未开始</div>
+          <div class="phases">
+            <div class="phase phase--done">
+              <div class="phase__head"><span class="phase__idx">✓</span><span class="phase__name">准备</span><span class="phase__time">44.3s</span></div>
+              <div class="phase__desc">本地构建并打包</div>
+              <div class="phase__bar"><span style="width:100%"></span></div>
+            </div>
+            <div class="phase-arrow">›</div>
+            <div class="phase phase--running">
+              <div class="phase__head"><span class="phase__idx">2</span><span class="phase__name">传输</span><span class="phase__time">6.8s</span></div>
+              <div class="phase__desc">备份线上，上传新文件</div>
+              <div class="phase__bar"><span style="width:25%"></span></div>
+            </div>
+            <div class="phase-arrow">›</div>
+            <div class="phase">
+              <div class="phase__head"><span class="phase__idx">3</span><span class="phase__name">上线</span></div>
+              <div class="phase__desc">切换版本并重启服务</div>
+              <div class="phase__bar"><span></span></div>
+            </div>
+          </div>
+          <div class="nowbar">
+            <span class="nowbar__dot"></span>
+            <span>正在上传文件</span>
+            <span class="mono" style="color:var(--text-primary)">128</span><span class="faint">/ 512</span>
+            <span class="faint">·</span>
+            <span class="faint mono">1.5 MB/s · 剩余约 12s</span>
+            <div class="nowbar__tail"><span class="faint">线上仍是旧版本，不影响访问</span></div>
+          </div>
+        </div>
+
+        <div class="demo" style="padding:0;overflow:hidden">
+          <div class="demo__cap" style="padding:var(--s-3) var(--s-4) 0">已成功：三相全绿</div>
+          <div class="phases">
+            <div class="phase phase--done">
+              <div class="phase__head"><span class="phase__idx">✓</span><span class="phase__name">准备</span><span class="phase__time">44.3s</span></div>
+              <div class="phase__desc">本地构建并打包</div>
+              <div class="phase__bar"><span></span></div>
+            </div>
+            <div class="phase-arrow">›</div>
+            <div class="phase phase--done">
+              <div class="phase__head"><span class="phase__idx">✓</span><span class="phase__name">传输</span><span class="phase__time">9.4s</span></div>
+              <div class="phase__desc">备份线上，上传新文件</div>
+              <div class="phase__bar"><span></span></div>
+            </div>
+            <div class="phase-arrow">›</div>
+            <div class="phase phase--done">
+              <div class="phase__head"><span class="phase__idx">✓</span><span class="phase__name">上线</span><span class="phase__time">4.1s</span></div>
+              <div class="phase__desc">切换版本并重启服务</div>
+              <div class="phase__bar"><span></span></div>
+            </div>
+          </div>
+          <div class="nowbar">
+            <span class="nowbar__dot nowbar__dot--ok"></span>
+            <span>部署完成，线上已是新版本</span>
+            <span class="faint">·</span>
+            <span class="faint mono">总耗时 58.0s</span>
+            <div class="nowbar__tail"><span class="faint">如需退回，到版本管理选择要回滚到的版本</span></div>
+          </div>
+        </div>
+
+        <div class="demo" style="padding:0;overflow:hidden">
+          <div class="demo__cap" style="padding:var(--s-3) var(--s-4) 0">失败：传输中断，上线留虚线未执行</div>
+          <div class="phases">
+            <div class="phase phase--done">
+              <div class="phase__head"><span class="phase__idx">✓</span><span class="phase__name">准备</span><span class="phase__time">44.3s</span></div>
+              <div class="phase__desc">本地构建并打包</div>
+              <div class="phase__bar"><span></span></div>
+            </div>
+            <div class="phase-arrow">›</div>
+            <div class="phase phase--failed">
+              <div class="phase__head"><span class="phase__idx">✕</span><span class="phase__name">传输</span><span class="phase__time">中断 18s</span></div>
+              <div class="phase__desc">已传 70%，已中止</div>
+              <div class="phase__bar"><span style="width:70%"></span></div>
+            </div>
+            <div class="phase-arrow">›</div>
+            <div class="phase phase--skipped">
+              <div class="phase__head"><span class="phase__idx">3</span><span class="phase__name">上线</span></div>
+              <div class="phase__desc">未执行</div>
+              <div class="phase__bar"><span></span></div>
+            </div>
+          </div>
+          <div class="nowbar">
+            <span class="nowbar__dot nowbar__dot--fail"></span>
+            <span style="color:var(--danger)">上传中断，线上内容未变更</span>
+            <span class="faint">·</span>
+            <span class="faint">远端临时文件已自动清理</span>
+            <div class="nowbar__tail"><span class="faint mono">LDP-0303</span></div>
+          </div>
+        </div>
+        <div class="demo__meta">
+          <span><b>阶段卡</b> 等高 / 1px 边框 / 底部 2px 进度条</span>
+          <span><b>失败态</b> 必须说明"线上是否受影响"</span>
+          <span><b>未执行</b> 虚线边框，与失败明确区分</span>
+        </div>
+
+        <h3 class="ds-h3">细节视图：八步（默认折叠）</h3>
+        <p class="ds-p">只在排查时展开，用「查看执行细节」开关控制。八步是内核真实步骤，保留它是为了定位问题，不承担向用户解释的职责。</p>
+
+        <div class="demo">
+          <div class="demo__cap">进行中：预检 ✓ → 构建 ✓ → 打包进行中 → 其余等待</div>
+          <div class="stepper">
+            <div class="step step--done">
+              <div class="step__node">✓</div>
+              <div class="step__label">环境预检</div>
+              <div class="step__time">0.8s</div>
+            </div>
+            <div class="step step--done">
+              <div class="step__node">✓</div>
+              <div class="step__label">构建</div>
+              <div class="step__time">42.1s</div>
+            </div>
+            <div class="step step--running">
+              <div class="step__node">3</div>
+              <div class="step__label">打包</div>
+              <div class="step__time">1.2s</div>
+            </div>
+            <div class="step">
+              <div class="step__node">4</div>
+              <div class="step__label">远端备份</div>
+              <div class="step__time"></div>
+            </div>
+            <div class="step">
+              <div class="step__node">5</div>
+              <div class="step__label">上传</div>
+              <div class="step__time"></div>
+            </div>
+            <div class="step">
+              <div class="step__node">6</div>
+              <div class="step__label">切换</div>
+              <div class="step__time"></div>
+            </div>
+            <div class="step">
+              <div class="step__node">7</div>
+              <div class="step__label">后置命令</div>
+              <div class="step__time"></div>
+            </div>
+            <div class="step">
+              <div class="step__node">8</div>
+              <div class="step__label">完成</div>
+              <div class="step__time"></div>
+            </div>
+          </div>
+          <div class="demo__meta"><span><b>节点</b> 24×24 / 圆角 5px</span><span><b>连接线</b> 1px，已完成段转绿</span><span><b>脉冲</b> 1900ms，仅当前步</span></div>
+        </div>
+
+        <div class="demo">
+          <div class="demo__cap">失败：上传步骤中断，后续步骤保持等待</div>
+          <div class="stepper">
+            <div class="step step--done"><div class="step__node">✓</div><div class="step__label">环境预检</div><div class="step__time">0.8s</div></div>
+            <div class="step step--done"><div class="step__node">✓</div><div class="step__label">构建</div><div class="step__time">42.1s</div></div>
+            <div class="step step--done"><div class="step__node">✓</div><div class="step__label">打包</div><div class="step__time">1.4s</div></div>
+            <div class="step step--done"><div class="step__node">✓</div><div class="step__label">远端备份</div><div class="step__time">2.3s</div></div>
+            <div class="step step--failed"><div class="step__node">✕</div><div class="step__label">上传</div><div class="step__time">失败 18s</div></div>
+            <div class="step"><div class="step__node">6</div><div class="step__label">切换</div><div class="step__time"></div></div>
+            <div class="step"><div class="step__node">7</div><div class="step__label">后置命令</div><div class="step__time"></div></div>
+            <div class="step"><div class="step__node">8</div><div class="step__label">完成</div><div class="step__time"></div></div>
+          </div>
+        </div>
+
+        <div class="demo">
+          <div class="demo__cap">含跳过步骤（PHP 项目无构建环节）</div>
+          <div class="stepper">
+            <div class="step step--done"><div class="step__node">✓</div><div class="step__label">环境预检</div><div class="step__time">0.6s</div></div>
+            <div class="step step--skipped"><div class="step__node">–</div><div class="step__label">构建</div><div class="step__time">已跳过</div></div>
+            <div class="step step--done"><div class="step__node">✓</div><div class="step__label">打包</div><div class="step__time">3.1s</div></div>
+            <div class="step step--done"><div class="step__node">✓</div><div class="step__label">远端备份</div><div class="step__time">1.1s</div></div>
+            <div class="step step--done"><div class="step__node">✓</div><div class="step__label">上传</div><div class="step__time">6.4s</div></div>
+            <div class="step step--done"><div class="step__node">✓</div><div class="step__label">切换</div><div class="step__time">0.3s</div></div>
+            <div class="step step--done"><div class="step__node">✓</div><div class="step__label">后置命令</div><div class="step__time">1.9s</div></div>
+            <div class="step step--done"><div class="step__node">✓</div><div class="step__label">完成</div><div class="step__time">14.2s</div></div>
+          </div>
+          <div class="demo__meta"><span><b>跳过态</b> 虚线边框 + 删除线 + "已跳过"</span><span>跳过不等于失败，色彩必须区分</span></div>
+        </div>
+      </section>
+
+      <!-- 日志 -->
+      <section class="ds-section" id="log">
+        <h2 class="ds-h2">
+          <span class="ds-h2__idx">10</span> 日志查看器
+          <span class="ds-h2__note">等宽 + 行号 + 分级着色</span>
+        </h2>
+        <p class="ds-p">
+          日志是这个产品的第二主角。它必须在 10 万行时不卡（虚拟滚动），同时让错误一眼可辨。
+          着色只用于级别差异，正文保持次要文字色——满屏彩色反而让人放弃阅读。
+        </p>
+
+        <div class="demo">
+          <div class="log" style="height:280px">
+            <div class="log__bar">
+              <div class="row row--gap">
+                <span>构建日志</span>
+                <span class="badge badge--success badge--dot" style="height:17px">运行中</span>
+              </div>
+              <div class="row row--gap">
+                <span>自动滚动</span>
+                <button class="switch" aria-checked="true" style="transform:scale(0.8)"></button>
+              </div>
+            </div>
+            <div class="log__body">
+              <div class="log__line log__line--cmd"><span class="log__ln">1</span><span class="log__ts">22:04:31</span><span class="log__msg">$ pnpm run build</span></div>
+              <div class="log__line"><span class="log__ln">2</span><span class="log__ts">22:04:31</span><span class="log__msg">&gt; demo-web@0.1.0 build /data/demo-web</span></div>
+              <div class="log__line"><span class="log__ln">3</span><span class="log__ts">22:04:31</span><span class="log__msg">&gt; vite build</span></div>
+              <div class="log__line log__line--muted"><span class="log__ln">4</span><span class="log__ts">22:04:32</span><span class="log__msg">vite v5.2.11 building for production...</span></div>
+              <div class="log__line"><span class="log__ln">5</span><span class="log__ts">22:04:32</span><span class="log__msg">✓ 1284 modules transformed.</span></div>
+              <div class="log__line"><span class="log__ln">6</span><span class="log__ts">22:04:33</span><span class="log__msg">rendering chunks...</span></div>
+              <div class="log__line"><span class="log__ln">7</span><span class="log__ts">22:04:34</span><span class="log__msg">dist/index.html                     0.62 kB │ gzip:  0.38 kB</span></div>
+              <div class="log__line"><span class="log__ln">8</span><span class="log__ts">22:04:34</span><span class="log__msg">dist/assets/index-8f2a1c.js         142.31 kB │ gzip: 46.12 kB</span></div>
+              <div class="log__line"><span class="log__ln">9</span><span class="log__ts">22:04:34</span><span class="log__msg">dist/assets/index-2b7d9e.css         18.44 kB │ gzip:  4.21 kB</span></div>
+              <div class="log__line log__line--ok"><span class="log__ln">10</span><span class="log__ts">22:04:35</span><span class="log__msg">✓ built in 3.82s</span></div>
+              <div class="log__line log__line--warn"><span class="log__ln">11</span><span class="log__ts">22:04:35</span><span class="log__msg">▲ 产物中存在 2 个 .map 文件，已按排除规则跳过</span></div>
+              <div class="log__line log__line--cmd"><span class="log__ln">12</span><span class="log__ts">22:04:36</span><span class="log__msg">$ tar -czf ldp-release-20261201-2200.tar.gz -C dist .</span></div>
+              <div class="log__line log__line--error"><span class="log__ln">13</span><span class="log__ts">22:04:54</span><span class="log__msg">✕ 上传中断：连接被对方重置（已完成 70%）</span></div>
+            </div>
+          </div>
+          <div class="demo__meta">
+            <span><b>行高</b> 1.72 · 字号 12</span><span><b>行号</b> 右对齐 28px</span><span><b>级别色</b> cmd 青 / warn 黄 / error 红 / ok 绿</span>
+          </div>
+        </div>
+
+        <div class="row row--gap mt-4" style="flex-wrap:wrap">
+          <span class="faint" style="font-size:var(--t-xs)">滚动到底部时自动跟随 · 用户上滚立即暂停并显示「回到最新」浮标 · 支持关键字搜索与命中高亮</span>
+        </div>
+      </section>
+
+      <!-- 表格 -->
+      <section class="ds-section" id="table">
+        <h2 class="ds-h2">
+          <span class="ds-h2__idx">11</span> 表格
+          <span class="ds-h2__note">数字右对齐，等宽对齐位</span>
+        </h2>
+
+        <div class="demo">
+          <div class="demo__stage" style="padding:0">
+            <table class="table">
+              <thead>
+                <tr>
+                  <th style="width:36px"><label class="check"><input type="checkbox"><span class="check__box"></span></label></th>
+                  <th>版本 · 线上状态</th><th>项目 / 目标</th><th class="col-r">大小</th><th>部署状态</th><th class="col-r">时间</th><th style="width:150px"></th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><label class="check"><input type="checkbox" checked><span class="check__box"></span></label></td>
+                  <td class="cell-strong">
+                    <div class="mono" style="font-size:var(--t-sm)">20261201-2200</div>
+                    <div class="ver-live" style="margin-top:3px">当前线上</div>
+                  </td>
+                  <td>官网 <span class="faint">/</span> 生产-站点A</td>
+                  <td class="col-r mono num" style="font-size:var(--t-sm)">2.1 MB</td>
+                  <td><span class="badge badge--success">成功</span></td>
+                  <td class="col-r mono num" style="font-size:var(--t-sm)">22:04</td>
+                  <td class="col-r"><button class="btn btn--ghost btn--sm" disabled>已在线</button><button class="btn btn--ghost btn--sm">删除</button></td>
+                </tr>
+                <tr>
+                  <td><label class="check"><input type="checkbox"><span class="check__box"></span></label></td>
+                  <td class="cell-strong">
+                    <div class="mono" style="font-size:var(--t-sm)">20261201-1430</div>
+                    <div class="ver-live ver-live--off" style="margin-top:3px">已被替换</div>
+                  </td>
+                  <td>官网 <span class="faint">/</span> 测试-预览站</td>
+                  <td class="col-r mono num" style="font-size:var(--t-sm)">2.0 MB</td>
+                  <td><span class="badge badge--info">曾用于回滚</span></td>
+                  <td class="col-r mono num" style="font-size:var(--t-sm)">14:30</td>
+                  <td class="col-r"><button class="btn btn--ghost btn--sm">回滚到此处</button><button class="btn btn--ghost btn--sm">删除</button></td>
+                </tr>
+                <tr>
+                  <td><label class="check"><input type="checkbox"><span class="check__box"></span></label></td>
+                  <td class="cell-strong">
+                    <div class="mono" style="font-size:var(--t-sm)">20261130-0900</div>
+                    <div class="ver-live ver-live--off" style="margin-top:3px">已被替换</div>
+                  </td>
+                  <td>接口服务 <span class="faint">/</span> 生产</td>
+                  <td class="col-r mono num" style="font-size:var(--t-sm)">48.6 MB</td>
+                  <td><span class="badge">文件缺失</span></td>
+                  <td class="col-r mono num" style="font-size:var(--t-sm)">昨天</td>
+                  <td class="col-r"><button class="btn btn--ghost btn--sm" disabled>回滚到此处</button><button class="btn btn--ghost btn--sm">删除</button></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="demo__meta"><span><b>行高</b> 40px</span><span><b>表头</b> sticky · 11px 三级色</span><span>版本号下方必须标线上状态；禁用需说明原因（文件缺失 / 已在线）</span></div>
+        </div>
+      </section>
+
+      <!-- 对话框 -->
+      <section class="ds-section" id="dialog">
+        <h2 class="ds-h2">
+          <span class="ds-h2__idx">12</span> 对话框与抽屉
+          <span class="ds-h2__note">危险操作必须列事实</span>
+        </h2>
+        <p class="ds-p">
+          生产部署的二次确认不能只问"确定吗"。它必须把即将发生的事实摊开：部署到哪台机器、哪个目录、将执行什么命令。
+          用户确认的是具体事实，而不是一个抽象的"确定"。
+        </p>
+
+        <div class="demo" style="background:var(--bg-inset)">
+          <div class="demo__stage" style="display:grid;place-items:center;padding:var(--s-7)">
+            <div class="dialog">
+              <div class="dialog__head">
+                <div class="dialog__title">
+                  <span class="badge badge--warning">生产环境</span>
+                  确认部署到生产
+                </div>
+              </div>
+              <div class="dialog__body">
+                这次部署会直接替换线上文件，请确认以下信息无误。
+                <div class="confirm-facts">
+                  <div class="confirm-facts__row"><span>项目</span><span>官网</span></div>
+                  <div class="confirm-facts__row"><span>目标</span><span>生产-站点A</span></div>
+                  <div class="confirm-facts__row"><span>主机</span><span>10.0.12.34:22</span></div>
+                  <div class="confirm-facts__row"><span>远端目录</span><span>/www/site-a</span></div>
+                  <div class="confirm-facts__row"><span>部署模式</span><span>版本目录模式</span></div>
+                  <div class="confirm-facts__row"><span>后置命令</span><span>pm2 restart app</span></div>
+                </div>
+              </div>
+              <div class="dialog__foot">
+                <button class="btn btn--secondary">取消</button>
+                <button class="btn btn--primary">确认部署</button>
+              </div>
+            </div>
+          </div>
+          <div class="demo__meta"><span><b>宽度</b> 最大 420px</span><span><b>默认焦点</b> 取消（危险操作例外规则）</span></div>
+        </div>
+
+        <h3 class="ds-h3">目标配置抽屉</h3>
+        <p class="ds-p">
+          从右侧滑出 452px，不打断当前页面的上下文——用户配置完目标能立刻回到项目页发起部署。
+          底部操作区固定，表单可滚动。
+        </p>
+        <div class="demo" style="background:var(--bg-inset)">
+          <div class="demo__stage" style="padding:0;display:block;position:relative;height:480px;overflow:hidden">
+            <div style="position:absolute;inset:0;background:var(--bg-overlay)"></div>
+            <div style="position:absolute;top:0;right:0;bottom:0;width:452px;background:var(--bg-elevated);border-left:1px solid var(--border-strong);display:flex;flex-direction:column">
+              <div class="drawer__head">
+                <div style="font-size:var(--t-md);font-weight:600">编辑目标</div>
+                <button class="btn btn--ghost btn--sm btn--icon">✕</button>
+              </div>
+              <div class="drawer__body" style="gap:var(--s-4)">
+                <div class="field">
+                  <label class="label">目标名称 <span class="req">*</span></label>
+                  <input class="input" value="生产-站点A">
+                </div>
+                <div style="display:grid;grid-template-columns:1fr 96px;gap:var(--s-3)">
+                  <div class="field">
+                    <label class="label">主机地址 <span class="req">*</span></label>
+                    <input class="input input--mono" value="10.0.12.34">
+                  </div>
+                  <div class="field">
+                    <label class="label">端口</label>
+                    <input class="input input--mono" value="22">
+                  </div>
+                </div>
+                <div class="field">
+                  <label class="label">认证方式</label>
+                  <div class="segment" style="align-self:flex-start">
+                    <button class="segment__item" aria-selected="true">密钥</button>
+                    <button class="segment__item">密码</button>
+                  </div>
+                </div>
+                <div class="field">
+                  <label class="label">远端目录 <span class="req">*</span></label>
+                  <input class="input input--mono" value="/www/site-a">
+                </div>
+                <div class="field">
+                  <label class="label">环境标签</label>
+                  <div class="row row--gap">
+                    <label class="check check--radio" style="font-size:var(--t-sm)"><input type="radio" name="d-env" checked><span class="check__box"></span>生产</label>
+                    <label class="check check--radio" style="font-size:var(--t-sm)"><input type="radio" name="d-env"><span class="check__box"></span>测试</label>
+                  </div>
+                </div>
+              </div>
+              <div class="drawer__foot">
+                <button class="btn btn--secondary grow">测试连通</button>
+                <button class="btn btn--primary grow">保存目标</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 反馈 -->
+      <section class="ds-section" id="feedback">
+        <h2 class="ds-h2">
+          <span class="ds-h2__idx">13</span> 反馈与状态
+          <span class="ds-h2__note">空、错、载、满四态必须齐全</span>
+        </h2>
+
+        <div class="demo">
+          <div class="demo__cap">提示条</div>
+          <div class="demo__stage demo__stage--col gap-3">
+            <div class="notice notice--accent"><span class="notice__icon">i</span><div>本工具不上传任何项目信息、路径与凭据，全部数据保存在本机。</div></div>
+            <div class="notice notice--warn"><span class="notice__icon">!</span><div>版本库已占用 21.4 GB，超过设定阈值 20 GB。建议清理历史版本。</div></div>
+            <div class="notice notice--danger"><span class="notice__icon">✕</span><div>主机密钥与上次记录不一致，可能存在中间人风险，连接已阻断。</div></div>
+          </div>
+        </div>
+
+        <div class="demo">
+          <div class="demo__cap">Toast（右下角浮出，4 秒自隐）</div>
+          <div class="demo__stage demo__stage--col gap-3" style="align-items:flex-start">
+            <div class="toast toast--success">
+              <span style="color:var(--success);font-weight:700">✓</span>
+              <div>
+                <div style="font-weight:500">部署成功</div>
+                <div class="faint" style="font-size:var(--t-xs);margin-top:2px">版本 20261201-2200 · 耗时 42.1s</div>
+              </div>
+            </div>
+            <div class="toast toast--danger">
+              <span style="color:var(--danger);font-weight:700">✕</span>
+              <div>
+                <div style="font-weight:500">上传失败 · LDP-0303</div>
+                <div class="faint" style="font-size:var(--t-xs);margin-top:2px">网络中断（已完成 70%），线上内容未变更</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="demo">
+          <div class="demo__cap">空状态</div>
+          <div class="demo__stage">
+            <div class="empty">
+              <div class="empty__icon">⌂</div>
+              <div class="empty__title">还没有项目</div>
+              <div class="empty__desc">添加一个本地项目目录，工具会自动识别技术栈并推断构建命令。</div>
+              <button class="btn btn--primary mt-2">新建项目</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="demo">
+          <div class="demo__cap">命令预览块 · 只展示不执行</div>
+          <div class="demo__stage">
+            <div class="cmd-block" style="width:100%">
+              <div class="cmd-block__row">
+                <span class="cmd-block__idx">1</span>
+                <span class="cmd-block__cmd">pnpm install --frozen-lockfile</span>
+                <span class="cmd-block__cwd">/data/demo-web</span>
+              </div>
+              <div class="cmd-block__row">
+                <span class="cmd-block__idx">2</span>
+                <span class="cmd-block__cmd">pnpm run build</span>
+                <span class="cmd-block__cwd">/data/demo-web</span>
+              </div>
+              <div class="cmd-block__row">
+                <span class="cmd-block__idx">3</span>
+                <span class="cmd-block__cmd">从 dist/ 收集产物</span>
+                <span class="cmd-block__cwd">→ /www/site-a</span>
+              </div>
+            </div>
+          </div>
+          <div class="demo__meta"><span>预览不产生任何副作用</span><span>排版让用户看清"命令 + 工作目录 + 产物去向"三者关系</span></div>
+        </div>
+      </section>
+
+      <!-- 可访问性 -->
+      <section class="ds-section" id="a11y">
+        <h2 class="ds-h2">
+          <span class="ds-h2__idx">14</span> 可访问性
+          <span class="ds-h2__note">WCAG AA 基线</span>
+        </h2>
+        <table class="spec-table">
+          <thead><tr><th>项目</th><th>标准</th><th>落地方式</th></tr></thead>
+          <tbody>
+            <tr><td>文字对比度</td><td>正文 ≥ 4.5:1，大字 ≥ 3:1</td><td>primary 15.6:1 / secondary 6.9:1 / tertiary 3.9:1（仅用于非关键元信息）</td></tr>
+            <tr><td>键盘可达</td><td>全部功能可纯键盘完成</td><td>Tab 顺序符合视觉顺序；抽屉打开时焦点锁定；Esc 关闭</td></tr>
+            <tr><td>焦点可见</td><td>焦点环 2px + 2px 间隔</td><td><code>:focus-visible</code> 双环，不依赖颜色单独表达</td></tr>
+            <tr><td>点击热区</td><td>≥ 32×32（桌面）</td><td>图标按钮最小 26px 且带 6px 内边距补偿</td></tr>
+            <tr><td>状态不只靠颜色</td><td>色 + 形 + 字三重编码</td><td>步骤用「✓ / ✕ / –」+ 文字 + 颜色；徽标带圆点</td></tr>
+            <tr><td>减弱动效</td><td>尊重系统偏好</td><td><code>prefers-reduced-motion</code> 下降级为静态</td></tr>
+            <tr><td>读屏</td><td>语义化 + ARIA</td><td>步骤条 <code>role="list"</code>，当前步 <code>aria-current="step"</code>；日志区 <code>aria-live="polite"</code></td></tr>
+          </tbody>
+        </table>
+      </section>
+
+      <!-- 版本与回滚 -->
+      <section class="ds-section" id="rollback">
+        <h2 class="ds-h2">
+          <span class="ds-h2__idx">15</span> 版本与回滚
+          <span class="ds-h2__note">回滚必须说清「从哪到哪」</span>
+        </h2>
+        <p class="ds-p">
+          回滚是本产品最危险的动作。用户在生产故障时点下这个按钮，必须在一屏内确认三件事：<b>哪个目标</b>、<b>现在跑的是什么版本</b>、<b>要退回哪个版本</b>。
+          因此版本号不允许折叠、不允许用「上一版本」这类相对表述代替。
+        </p>
+
+        <h3 class="ds-h3">线上状态与操作类型</h3>
+        <div class="demo">
+          <div class="demo__stage" style="display:flex;flex-wrap:wrap;gap:var(--s-8);align-items:center">
+            <div class="col gap-2">
+              <span class="faint" style="font-size:var(--t-2xs);letter-spacing:0.08em">VER-LIVE</span>
+              <div class="row row--gap" style="gap:var(--s-5)">
+                <span class="ver-live">当前线上</span>
+                <span class="ver-live ver-live--off">已被替换</span>
+              </div>
+            </div>
+            <div class="col gap-2">
+              <span class="faint" style="font-size:var(--t-2xs);letter-spacing:0.08em">OP-TAG</span>
+              <div class="row row--gap">
+                <span class="optag optag--deploy">部署</span>
+                <span class="optag optag--rollback">回滚</span>
+              </div>
+            </div>
+          </div>
+          <div class="demo__meta"><span>点 5px + 3px 弱光晕</span><span>「已被替换」降为禁用灰、无光晕</span><span>标签 18px 高 / 10px 字</span></div>
+        </div>
+
+        <h3 class="ds-h3">RollbackCompare：版本对照</h3>
+        <div class="demo">
+          <div class="demo__stage">
+            <div class="rb-flow" style="max-width:520px">
+              <div class="rb-card">
+                <div class="rb-card__k">现在线上</div>
+                <div class="rb-card__v">20261201-2200</div>
+                <div class="rb-card__m">今天 22:00 部署 · 2.1 MB</div>
+              </div>
+              <span class="rb-arrow">→</span>
+              <div class="rb-card rb-card--to">
+                <div class="rb-card__k">回滚至</div>
+                <div class="rb-card__v">20261129-1640</div>
+                <div class="rb-card__m">11-29 16:40 部署 · 2.0 MB</div>
+              </div>
+            </div>
+          </div>
+          <div class="demo__meta"><span>两卡等宽</span><span>目标卡 accent 边 + 弱底</span><span>版本号 13px mono 600</span><span>元信息：部署时间 · 大小</span></div>
+        </div>
+
+        <h3 class="ds-h3">回滚时的阶段条</h3>
+        <p class="ds-p">回滚不重新构建，「准备」整卡转虚线灰显并写「跳过」，三阶段结构保持不变 —— 用户看到的是「少了一步」，而不是「换了一套流程」。</p>
+        <div class="demo">
+          <div class="demo__stage">
+            <div class="phases">
+              <div class="phase phase--skipped">
+                <div class="phase__head"><span class="phase__idx">–</span><span class="phase__name">准备</span><span class="phase__time">跳过</span></div>
+                <div class="phase__desc">直接取本地版本包，不重新构建</div>
+                <div class="phase__bar"><span></span></div>
+              </div>
+              <div class="phase-arrow">›</div>
+              <div class="phase phase--done">
+                <div class="phase__head"><span class="phase__idx">✓</span><span class="phase__name">传输</span><span class="phase__time">21.9s</span></div>
+                <div class="phase__desc">备份线上，上传指定版本</div>
+                <div class="phase__bar"><span></span></div>
+              </div>
+              <div class="phase-arrow">›</div>
+              <div class="phase phase--done">
+                <div class="phase__head"><span class="phase__idx">✓</span><span class="phase__name">上线</span><span class="phase__time">4.5s</span></div>
+                <div class="phase__desc">切回旧版本并重启服务</div>
+                <div class="phase__bar"><span></span></div>
+              </div>
+            </div>
+          </div>
+          <div class="demo__meta"><span>skipped：虚线边 + 虚线节点 + 文字降到三级色</span><span>文字不用 disabled 色，保证可读</span></div>
+        </div>
+
+        <h3 class="ds-h3">三处必须一致</h3>
+        <table class="spec-table">
+          <thead><tr><th>位置</th><th>必须出现</th><th>禁止</th></tr></thead>
+          <tbody>
+            <tr><td>P5 版本行</td><td>线上状态（当前线上 / 已被替换）+「回滚到此处」</td><td>只写「回滚」</td></tr>
+            <tr><td>P8 回滚确认</td><td>目标 + 现在线上 A + 回滚至 B（各带时间与大小）</td><td>省略版本号或折叠进 tooltip</td></tr>
+            <tr><td>P4 回滚结果</td><td>已回滚至 B；原 A 已下线、仍保留；回到 A 的入口</td><td>只说「回滚成功」</td></tr>
+            <tr><td>记录列表</td><td>「部署 / 回滚」类型标签；回滚显示 A → B</td><td>回滚记录伪装成普通部署</td></tr>
+          </tbody>
+        </table>
+      </section>
+
+      <!-- 交付 -->
+      <section class="ds-section" id="handoff">
+        <h2 class="ds-h2">
+          <span class="ds-h2__idx">16</span> 开发交付
+          <span class="ds-h2__note">Vue 3 + shadcn-vue + Tailwind</span>
+        </h2>
+        <p class="ds-p">
+          本规范的令牌已落成 CSS 变量（<code>ui-kit.css</code>），可直接被 Tailwind 主题引用。
+          shadcn-vue 的组件通过修改 <code>:root</code> 变量即可全站换肤，不需要逐个组件改样式。
+        </p>
+
+        <h3 class="ds-h3">Tailwind 主题映射</h3>
+        <div class="cmd-block" style="font-size:var(--t-xs);line-height:1.9">
+          <div class="cmd-block__row" style="display:block;white-space:pre;overflow-x:auto">// tailwind.config.ts
+theme: {
+  extend: {
+    colors: {
+      bg:      { base: 'var(--bg-base)', surface: 'var(--bg-surface)',
+                 elevated: 'var(--bg-elevated)', inset: 'var(--bg-inset)' },
+      line:    { subtle: 'var(--border-subtle)', DEFAULT: 'var(--border-default)',
+                 strong: 'var(--border-strong)' },
+      ink:     { DEFAULT: 'var(--text-primary)', second: 'var(--text-secondary)',
+                 third: 'var(--text-tertiary)', disabled: 'var(--text-disabled)' },
+      accent:  { DEFAULT: 'var(--accent)', weak: 'var(--accent-weak)', ink: 'var(--accent-ink)' },
+      success: 'var(--success)', warning: 'var(--warning)',
+      danger:  'var(--danger)',  info: 'var(--info)',
+    },
+    fontFamily: { ui: 'var(--font-ui)', mono: 'var(--font-mono)' },
+    borderRadius: { xs: '3px', sm: '5px', md: '7px', lg: '10px', xl: '14px' },
+  }
+}</div>
+        </div>
+
+        <h3 class="ds-h3">组件清单与优先级</h3>
+        <table class="spec-table">
+          <thead><tr><th>组件</th><th>来源</th><th>定制程度</th><th>对应 PRD 需求</th></tr></thead>
+          <tbody>
+            <tr><td>Button / Input / Select / Checkbox / Switch</td><td>shadcn-vue</td><td>仅改令牌</td><td>全局</td></tr>
+            <tr><td>Dialog / Sheet(Drawer) / Toast / Tooltip</td><td>shadcn-vue</td><td>仅改令牌</td><td>FR-40 二次确认、FR-31 目标配置</td></tr>
+            <tr><td>Table</td><td>shadcn-vue</td><td>轻改（sticky 表头）</td><td>FR-28 版本列表</td></tr>
+            <tr><td><b>Phases</b></td><td>自建</td><td>全新</td><td>FR-16 三阶段主视图（用户侧）</td></tr>
+            <tr><td><b>Stepper</b></td><td>自建</td><td>全新</td><td>FR-16 八步细节视图（排查侧，默认折叠）</td></tr>
+            <tr><td><b>LogViewer</b></td><td>自建（虚拟滚动）</td><td>全新</td><td>FR-18 实时日志、NFR-03</td></tr>
+            <tr><td><b>RecognitionCard</b></td><td>自建（组合 Card + Badge）</td><td>全新</td><td>FR-02 / FR-03 / 7.1.1</td></tr>
+            <tr><td><b>ConfidenceBadge / SourceTag</b></td><td>自建</td><td>全新</td><td>7.1.1 ⑦ 交互要求</td></tr>
+            <tr><td><b>CommandPreview</b></td><td>自建</td><td>全新</td><td>FR-03.1 命令预览</td></tr>
+            <tr><td>Progress / Empty / Notice</td><td>自建（简单）</td><td>全新</td><td>FR-21、NFR-12</td></tr>
+          </tbody>
+        </table>
+
+        <div class="notice notice--accent mt-5">
+          <span class="notice__icon">→</span>
+          <div>
+            配套文件：<code>ui-kit.css</code>（令牌与基础组件）、<code>app-prototype.html</code>（六页完整界面）、
+            <code>DESIGN-SPEC.md</code>（交付说明与验收清单）
+          </div>
+        </div>
+      </section>
+
+    </div>
+  </div>
+</div>
+
+<script>
+  // 主题切换
+  const root = document.documentElement;
+  const toggle = document.getElementById('themeToggle');
+  const label = document.getElementById('themeLabel');
+  const qs = new URLSearchParams(location.search);
+  if (qs.get('theme') === 'light') root.dataset.theme = 'light';
+  function sync() {
+    const isDark = root.dataset.theme !== 'light';
+    label.textContent = isDark ? '切换浅色' : '切换深色';
+  }
+  toggle.addEventListener('click', () => {
+    root.dataset.theme = root.dataset.theme === 'light' ? 'dark' : 'light';
+    sync();
+  });
+  sync();
+
+  // 导航高亮
+  const links = [...document.querySelectorAll('.ds-nav a')];
+  const sections = links.map(a => document.querySelector(a.getAttribute('href'))).filter(Boolean);
+  const io = new IntersectionObserver((entries) => {
+    entries.forEach(e => {
+      if (e.isIntersecting) {
+        links.forEach(l => l.classList.toggle('is-active', l.getAttribute('href') === '#' + e.target.id));
+      }
+    });
+  }, { rootMargin: '-72px 0px -70% 0px' });
+  sections.forEach(s => io.observe(s));
+
+  // 分段控制与勾选的可点演示
+  document.querySelectorAll('.segment').forEach(seg => {
+    seg.addEventListener('click', e => {
+      const btn = e.target.closest('.segment__item');
+      if (!btn) return;
+      seg.querySelectorAll('.segment__item').forEach(b => b.setAttribute('aria-selected', 'false'));
+      btn.setAttribute('aria-selected', 'true');
+    });
+  });
+  document.querySelectorAll('.switch').forEach(sw => {
+    sw.addEventListener('click', () => {
+      sw.setAttribute('aria-checked', sw.getAttribute('aria-checked') === 'true' ? 'false' : 'true');
+    });
+  });
+</script>
+</body>
+</html>

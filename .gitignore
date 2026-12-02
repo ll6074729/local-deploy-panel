@@ -22,3 +22,12 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Rust / Tauri build
+src-tauri/target
+src-tauri/gen
+*.dmg
+
+# 本地杂项
+screenshots/
+.workbuddy/

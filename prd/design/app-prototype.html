@@ -1,0 +1,1749 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>LDP · 界面原型</title>
+<link rel="stylesheet" href="ui-kit.css">
+<style>
+  /* ===== 桌面舞台 ===== */
+  body {
+    background: #05070A;
+    min-height: 100vh;
+    padding: 28px 24px 48px;
+    display: flex; flex-direction: column; align-items: center;
+  }
+  :root[data-theme="light"] body { background: #E7E9ED; }
+
+  .stage {
+    width: 1440px; max-width: 100%;
+    border-radius: 11px;
+    overflow: hidden;
+    border: 1px solid var(--border-strong);
+    box-shadow: 0 40px 100px -30px rgba(0,0,0,0.75), 0 0 0 1px rgba(0,0,0,0.3);
+    background: var(--bg-base);
+    display: flex; flex-direction: column;
+  }
+
+  /* ===== 窗口标题栏 ===== */
+  .titlebar {
+    height: var(--titlebar-h); flex: none;
+    display: flex; align-items: center;
+    gap: var(--s-4);
+    padding: 0 var(--s-4);
+    background: var(--bg-surface);
+    border-bottom: 1px solid var(--border-subtle);
+    user-select: none;
+  }
+  .lights { display: flex; gap: 7px; padding-right: var(--s-3); }
+  .light { width: 11px; height: 11px; border-radius: 50%; }
+  .light--r { background: #EC6A5E; }
+  .light--y { background: #F4BF50; }
+  .light--g { background: #61C454; }
+  .titlebar__title {
+    font-size: var(--t-sm); color: var(--text-tertiary);
+    flex: 1; text-align: center; letter-spacing: 0.01em;
+  }
+  .titlebar__tools { display: flex; align-items: center; gap: var(--s-2); width: 180px; justify-content: flex-end; }
+
+  /* ===== 应用主体 ===== */
+  .app { display: flex; height: 860px; }
+
+  /* 侧栏 */
+  .side {
+    width: var(--sidebar-w); flex: none;
+    background: var(--bg-surface);
+    border-right: 1px solid var(--border-subtle);
+    display: flex; flex-direction: column;
+    padding: var(--s-3) 0;
+  }
+  .side__brand {
+    display: flex; align-items: center; gap: var(--s-2);
+    padding: var(--s-2) var(--s-4) var(--s-4);
+  }
+  .side__logo {
+    width: 22px; height: 22px; border-radius: var(--r-sm);
+    background: var(--accent); color: var(--accent-ink);
+    display: grid; place-items: center;
+    font-family: var(--font-mono); font-size: 11px; font-weight: 700;
+  }
+  .side__name { font-size: var(--t-base); font-weight: 600; letter-spacing: -0.01em; }
+  .side__ver { font-size: var(--t-2xs); color: var(--text-tertiary); font-family: var(--font-mono); }
+
+  .side__label {
+    padding: var(--s-3) var(--s-4) var(--s-2);
+    font-size: var(--t-2xs); letter-spacing: 0.08em; text-transform: uppercase;
+    color: var(--text-disabled); font-weight: 600;
+    display: flex; justify-content: space-between; align-items: center;
+  }
+  .side__item {
+    display: flex; align-items: center; gap: var(--s-3);
+    margin: 1px var(--s-2);
+    padding: 6px var(--s-3);
+    border-radius: var(--r-sm);
+    font-size: var(--t-base); color: var(--text-secondary);
+    cursor: pointer; border: none; background: transparent;
+    width: calc(100% - 8px); text-align: left; font-family: inherit;
+    transition: all var(--dur-fast) var(--ease);
+  }
+  .side__item:hover { background: var(--bg-hover); color: var(--text-primary); }
+  .side__item.is-on { background: var(--bg-active); color: var(--text-primary); }
+  .side__item .stack { flex: none; width: 34px; }
+  .side__item span:last-child {
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .side__foot { margin-top: auto; padding-top: var(--s-3); border-top: 1px solid var(--border-subtle); }
+
+  /* 主区 */
+  .main { flex: 1; min-width: 0; overflow-y: auto; background: var(--bg-base); }
+  .page { display: none; height: 100%; }
+  .page.is-on { display: block; }
+
+  .toolbar {
+    position: sticky; top: 0; z-index: 10;
+    display: flex; align-items: center; justify-content: space-between;
+    gap: var(--s-4);
+    height: 52px; padding: 0 var(--s-7);
+    border-bottom: 1px solid var(--border-subtle);
+    background: color-mix(in srgb, var(--bg-base) 88%, transparent);
+    backdrop-filter: blur(10px);
+  }
+  .toolbar__title { font-size: var(--t-md); font-weight: 600; letter-spacing: -0.01em; display: flex; align-items: center; gap: var(--s-3); }
+  .body { padding: var(--s-6) var(--s-7) var(--s-8); }
+
+  /* ===== P1 项目列表 ===== */
+  .search {
+    display: flex; align-items: center; gap: var(--s-2);
+    height: 30px; padding: 0 var(--s-3);
+    background: var(--bg-inset);
+    border: 1px solid var(--border-default);
+    border-radius: var(--r-sm);
+    width: 220px;
+    color: var(--text-tertiary); font-size: var(--t-sm);
+  }
+  .search input {
+    border: none; background: transparent; outline: none;
+    color: var(--text-primary); font-size: var(--t-sm); width: 100%;
+    font-family: inherit;
+  }
+  .search input::placeholder { color: var(--text-disabled); }
+
+  .proj-list { display: flex; flex-direction: column; gap: var(--s-2); }
+  .proj {
+    display: flex; align-items: center; gap: var(--s-4);
+    padding: var(--s-4) var(--s-4) var(--s-4) var(--s-5);
+    background: var(--bg-surface);
+    border: 1px solid var(--border-default);
+    border-radius: var(--r-md);
+    cursor: pointer;
+    transition: all var(--dur-fast) var(--ease);
+    position: relative;
+  }
+  .proj:hover { border-color: var(--border-strong); background: var(--bg-elevated); }
+  .proj__type {
+    width: 42px; height: 42px; flex: none;
+    display: grid; place-items: center;
+    border-radius: var(--r-sm);
+    background: var(--bg-inset);
+    border: 1px solid var(--border-default);
+    font-family: var(--font-mono); font-size: 9.5px; font-weight: 700;
+    letter-spacing: 0.03em;
+  }
+  .proj__type--vue  { color: var(--stack-vue);  border-color: color-mix(in srgb, var(--stack-vue) 30%, transparent); }
+  .proj__type--node { color: var(--stack-node); border-color: color-mix(in srgb, var(--stack-node) 30%, transparent); }
+  .proj__type--php  { color: var(--stack-php);  border-color: color-mix(in srgb, var(--stack-php) 30%, transparent); }
+  .proj__type--java { color: var(--stack-java); border-color: color-mix(in srgb, var(--stack-java) 30%, transparent); }
+  .proj__info { flex: 1; min-width: 0; }
+  .proj__name { font-size: var(--t-md); font-weight: 500; color: var(--text-primary); display: flex; align-items: center; gap: var(--s-3); }
+  .proj__path { font-family: var(--font-mono); font-size: var(--t-xs); color: var(--text-tertiary); margin-top: 3px; }
+  .proj__meta { display: flex; align-items: center; gap: var(--s-5); flex: none; }
+  .proj__stat { text-align: right; }
+  .proj__stat b { display: block; font-family: var(--font-mono); font-size: var(--t-base); font-weight: 500; color: var(--text-primary); }
+  .proj__stat span { font-size: var(--t-2xs); color: var(--text-tertiary); }
+  /* 部署按钮常显：这是主操作入口，不该藏在 hover 里 */
+  .proj__go { opacity: 1; transition: opacity var(--dur-fast) var(--ease); }
+  .proj:hover .proj__go { opacity: 1; }
+
+  /* ===== P2 详情 ===== */
+  .detail { display: grid; grid-template-columns: minmax(0,1fr) 392px; gap: var(--s-5); align-items: start; }
+  .detail__col { display: flex; flex-direction: column; gap: var(--s-4); }
+
+  .proj-head { display: flex; align-items: flex-start; gap: var(--s-4); }
+  .proj-head__title { font-size: var(--t-xl); font-weight: 600; letter-spacing: -0.02em; display: flex; align-items: center; gap: var(--s-3); }
+  .proj-head__path { font-family: var(--font-mono); font-size: var(--t-xs); color: var(--text-tertiary); margin-top: var(--s-2); }
+
+  .field-row { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s-4); }
+  .infer-field {
+    display: flex; flex-direction: column; gap: var(--s-2);
+  }
+  .infer-field__label {
+    display: flex; align-items: center; gap: var(--s-2);
+    font-size: var(--t-sm); color: var(--text-secondary); font-weight: 500;
+  }
+  .infer-field__box {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: var(--s-3);
+    height: 32px; padding: 0 var(--s-3);
+    background: var(--bg-inset);
+    border: 1px solid var(--border-default);
+    border-radius: var(--r-sm);
+    font-family: var(--font-mono); font-size: var(--t-sm);
+    color: var(--text-primary);
+  }
+  .infer-field__box em { font-style: normal; font-family: var(--font-ui); font-size: var(--t-xs); color: var(--text-tertiary); }
+
+  /* 目标列表 */
+  .target {
+    display: flex; align-items: center; gap: var(--s-3);
+    padding: var(--s-3) var(--s-4);
+    background: var(--bg-inset);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--r-sm);
+    cursor: pointer;
+    transition: all var(--dur-fast) var(--ease);
+  }
+  .target:hover { border-color: var(--border-strong); background: var(--bg-hover); }
+  .target__main { flex: 1; min-width: 0; }
+  .target__name { font-size: var(--t-base); font-weight: 500; color: var(--text-primary); display: flex; align-items: center; gap: var(--s-2); }
+  .target__addr { font-family: var(--font-mono); font-size: var(--t-2xs); color: var(--text-tertiary); margin-top: 2px; }
+  .target__last { text-align: right; flex: none; }
+
+  /* ===== P4 执行页 ===== */
+  .run { display: flex; flex-direction: column; height: 100%; }
+  .run__head {
+    flex: none;
+    display: flex; align-items: center; justify-content: space-between;
+    gap: var(--s-4);
+    padding: var(--s-4) var(--s-6);
+    border-bottom: 1px solid var(--border-subtle);
+    background: var(--bg-surface);
+  }
+  .run__title { font-size: var(--t-md); font-weight: 600; display: flex; align-items: center; gap: var(--s-3); }
+  .run__sub { font-family: var(--font-mono); font-size: var(--t-xs); color: var(--text-tertiary); margin-top: 3px; }
+
+  .run__steps {
+    flex: none;
+    background: var(--bg-surface);
+    border-bottom: 1px solid var(--border-subtle);
+  }
+  .run__body { flex: 1; min-height: 0; padding: var(--s-4) var(--s-6); display: flex; flex-direction: column; gap: var(--s-3); }
+  .run__foot {
+    flex: none;
+    display: flex; align-items: center; justify-content: space-between; gap: var(--s-5);
+    padding: var(--s-3) var(--s-6);
+    border-top: 1px solid var(--border-subtle);
+    background: var(--bg-surface);
+    font-size: var(--t-xs); color: var(--text-tertiary);
+  }
+
+  .upload-bar {
+    display: flex; align-items: center; gap: var(--s-4);
+    padding: var(--s-3) var(--s-4);
+    background: var(--bg-surface);
+    border: 1px solid var(--border-default);
+    border-radius: var(--r-sm);
+  }
+  .upload-bar__txt { font-family: var(--font-mono); font-size: var(--t-xs); color: var(--text-secondary); white-space: nowrap; }
+
+  .result-card {
+    display: flex; align-items: center; gap: var(--s-5);
+    padding: var(--s-5);
+    background: var(--bg-surface);
+    border: 1px solid var(--success-border);
+    border-radius: var(--r-md);
+  }
+  .result-card__icon {
+    width: 40px; height: 40px; flex: none;
+    display: grid; place-items: center;
+    border-radius: 50%;
+    background: var(--success-weak);
+    color: var(--success);
+    font-size: 18px; font-weight: 700;
+  }
+  .result-card--fail { border-color: var(--danger-border); }
+  .result-card--fail .result-card__icon { background: var(--danger-weak); color: var(--danger); }
+
+  /* ===== P5 版本 ===== */
+  .stat-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--s-3); }
+  .stat-card {
+    padding: var(--s-4) var(--s-5);
+    background: var(--bg-surface);
+    border: 1px solid var(--border-default);
+    border-radius: var(--r-md);
+  }
+  .stat-card__v { display: flex; align-items: baseline; gap: 3px; margin-top: var(--s-2); }
+
+
+
+  /* 抽屉里的服务器选择器 */
+  .server-pick {
+    display: flex; align-items: center; gap: var(--s-3);
+    height: 34px; padding: 0 var(--s-3);
+    border: 1px solid var(--border-default);
+    border-radius: var(--r-sm);
+    background: var(--bg-inset);
+    cursor: pointer;
+    transition: border-color var(--dur-fast) var(--ease);
+  }
+  .server-pick:hover { border-color: var(--accent-border); }
+  .server-pick__name { font-size: var(--t-sm); color: var(--text-primary); white-space: nowrap; }
+  .server-pick__host { font-family: var(--font-mono); font-size: var(--t-xs); color: var(--text-tertiary); }
+  .server-pick__caret { margin-left: auto; color: var(--text-tertiary); font-size: 10px; }
+  .pick-hint {
+    display: flex; align-items: center; gap: 5px;
+    margin-top: 5px;
+    font-size: var(--t-xs); color: var(--text-tertiary);
+  }
+  .pick-hint b { color: var(--text-secondary); font-weight: 500; }
+
+  .link-btn {
+    border: 0; background: transparent; padding: 0;
+    font-family: inherit; font-size: var(--t-xs);
+    color: var(--accent); cursor: pointer;
+    white-space: nowrap;
+  }
+  .link-btn:hover { color: var(--accent-strong); text-decoration: underline; }
+
+  /* 抽屉底部：保存后的自动动作说明 */
+  .precheck-box {
+    padding: var(--s-3) var(--s-4);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--r-sm);
+    background: var(--bg-inset);
+  }
+  .precheck-box__title {
+    font-size: var(--t-2xs);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--text-tertiary);
+    margin-bottom: var(--s-2);
+  }
+  .precheck-box__row {
+    display: flex; gap: var(--s-2);
+    font-size: var(--t-xs);
+    color: var(--text-secondary);
+    line-height: 1.55;
+  }
+  .precheck-box__row .tick { color: var(--success); flex: none; font-weight: 600; }
+
+  /* ===== P6 设置 ===== */
+  .set-grid { display: grid; grid-template-columns: 200px minmax(0,1fr); gap: var(--s-7); align-items: start; }
+  .set-nav { display: flex; flex-direction: column; gap: 1px; position: sticky; top: 76px; }
+  .set-nav button {
+    text-align: left; padding: 6px var(--s-3);
+    font-size: var(--t-base); color: var(--text-secondary);
+    background: transparent; border: none; border-radius: var(--r-xs);
+    cursor: pointer; font-family: inherit;
+  }
+  .set-nav button:hover { background: var(--bg-hover); color: var(--text-primary); }
+  .set-nav button.is-on { background: var(--accent-weak); color: var(--accent); }
+
+  .set-row {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: var(--s-6);
+    padding: var(--s-4) 0;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+  .set-row:last-child { border-bottom: none; }
+  .set-row__t { font-size: var(--t-base); font-weight: 500; color: var(--text-primary); }
+  .set-row__d { font-size: var(--t-xs); color: var(--text-tertiary); margin-top: 2px; line-height: var(--lh-base); max-width: 46ch; }
+
+  /* 抽屉容器（P3） */
+  .app { position: relative; }
+  .drawer-host { height: 100%; }
+  .drawer-host .scrim {
+    position: absolute; inset: 0;
+    background: var(--bg-overlay);
+    backdrop-filter: blur(1.5px);
+    z-index: 30;
+  }
+  /* 覆盖 ui-kit 的 fixed，改为相对应用容器定位，避免盖住窗口标题栏 */
+  .drawer-host .drawer {
+    position: absolute; top: 0; right: 0; bottom: 0;
+    z-index: 31;
+  }
+  /* 抽屉字段较多，压缩纵向节奏保证核心字段一屏可见 */
+  .drawer-host .drawer__body { gap: var(--s-4); padding: var(--s-4) var(--s-5); }
+
+  /* 原型说明条 */
+  .proto-note {
+    width: 1440px; max-width: 100%;
+    margin-top: var(--s-4);
+    display: flex; align-items: center; justify-content: space-between; gap: var(--s-4);
+    font-size: var(--t-xs); color: #6E7686;
+  }
+  :root[data-theme="dark"] .proto-note { color: #667082; }
+  .proto-note .mono { font-size: var(--t-2xs); }
+  :root[data-theme="light"] .stage { box-shadow: 0 24px 64px -24px rgba(16,24,40,0.28), 0 0 0 1px rgba(16,24,40,0.06); }
+</style>
+</head>
+<body>
+
+<!-- ============ 窗口 ============ -->
+<div class="stage">
+
+  <div class="titlebar">
+    <div class="lights"><span class="light light--r"></span><span class="light light--y"></span><span class="light light--g"></span></div>
+    <div class="titlebar__title">LDP · 本地部署面板</div>
+    <div class="titlebar__tools">
+      <button class="btn btn--ghost btn--sm btn--icon" id="themeToggle" title="切换主题">◐</button>
+    </div>
+  </div>
+
+  <div class="app">
+
+    <!-- ---------- 侧栏 ---------- -->
+    <aside class="side">
+      <div class="side__brand">
+        <span class="side__logo">L</span>
+        <div>
+          <div class="side__name">本地部署面板</div>
+          <div class="side__ver">v1.0.0</div>
+        </div>
+      </div>
+
+      <div class="side__label">项目 <span style="color:var(--text-tertiary);font-size:var(--t-2xs)">4</span></div>
+
+      <button class="side__item is-on" data-page="p1">
+        <span class="stack stack--vue">VUE</span><span>官网</span>
+      </button>
+      <button class="side__item" data-page="p2">
+        <span class="stack stack--node">NODE</span><span>接口服务</span>
+      </button>
+      <button class="side__item" data-page="p2">
+        <span class="stack stack--php">PHP</span><span>企业站</span>
+      </button>
+      <button class="side__item" data-page="p2">
+        <span class="stack stack--java">JAVA</span><span>后台系统</span>
+      </button>
+
+      <div class="side__label" style="margin-top:var(--s-3)">管理</div>
+      <button class="side__item" data-page="p5"><span style="width:34px;text-align:center;color:var(--text-tertiary)">◫</span><span>版本管理</span></button>
+      <button class="side__item" data-page="p7"><span style="width:34px;text-align:center;color:var(--text-tertiary)">▦</span><span>服务器</span></button>
+      <button class="side__item" data-page="p6"><span style="width:34px;text-align:center;color:var(--text-tertiary)">⚙</span><span>设置</span></button>
+
+      <div class="side__foot">
+        <button class="side__item" data-page="p1">
+          <span style="width:34px;text-align:center;color:var(--text-tertiary)">+</span><span>新建项目</span>
+        </button>
+      </div>
+    </aside>
+
+    <!-- ---------- 主区 ---------- -->
+    <main class="main">
+
+      <!-- ========== P1 项目列表 ========== -->
+      <section class="page is-on" id="p1">
+        <div class="toolbar">
+          <div class="toolbar__title">项目</div>
+          <div class="row row--gap">
+            <div class="search">
+              <span>⌕</span>
+              <input placeholder="搜索项目名称或路径">
+            </div>
+            <button class="btn btn--primary btn--sm">+ 新建项目</button>
+          </div>
+        </div>
+        <div class="body">
+          <div class="flow-hint" style="margin-bottom:var(--s-5)">
+            <span class="flow-hint__step"><span class="flow-hint__n">1</span><span>选项目文件夹</span></span>
+            <span class="flow-hint__sep">›</span>
+            <span class="flow-hint__step"><span class="flow-hint__n">2</span><span>选服务器、填目录</span></span>
+            <span class="flow-hint__sep">›</span>
+            <span class="flow-hint__step"><span class="flow-hint__n">3</span><span>点部署，分三步走完</span></span>
+            <span class="faint" style="margin-left:auto;font-size:var(--t-xs);white-space:nowrap">配置一次，以后只点部署</span>
+            <button class="flow-hint__close" aria-label="关闭提示">✕</button>
+          </div>
+          <div class="proj-list">
+
+            <div class="proj" data-page="p2">
+              <div class="proj__type proj__type--vue">VUE</div>
+              <div class="proj__info">
+                <div class="proj__name">官网 <span class="badge badge--success badge--dot">成功</span></div>
+                <div class="proj__path">/Users/liuli/projects/official-site</div>
+              </div>
+              <div class="proj__meta">
+                <div class="proj__stat"><b>2</b><span>目标</span></div>
+                <div class="proj__stat"><b>3m</b><span>最近部署</span></div>
+              </div>
+              <div class="proj__go"><button class="btn btn--secondary btn--sm" data-page="p4">部署</button></div>
+            </div>
+
+            <div class="proj" data-page="p2">
+              <div class="proj__type proj__type--node">NODE</div>
+              <div class="proj__info">
+                <div class="proj__name">接口服务 <span class="badge badge--success badge--dot">成功</span></div>
+                <div class="proj__path">/Users/liuli/projects/api-service</div>
+              </div>
+              <div class="proj__meta">
+                <div class="proj__stat"><b>1</b><span>目标</span></div>
+                <div class="proj__stat"><b>2h</b><span>最近部署</span></div>
+              </div>
+              <div class="proj__go"><button class="btn btn--secondary btn--sm" data-page="p4">部署</button></div>
+            </div>
+
+            <div class="proj" data-page="p2">
+              <div class="proj__type proj__type--php">PHP</div>
+              <div class="proj__info">
+                <div class="proj__name">企业站 <span class="badge badge--danger badge--dot">失败</span></div>
+                <div class="proj__path">/Users/liuli/projects/corp-site</div>
+              </div>
+              <div class="proj__meta">
+                <div class="proj__stat"><b>3</b><span>目标</span></div>
+                <div class="proj__stat"><b>1d</b><span>最近部署</span></div>
+              </div>
+              <div class="proj__go"><button class="btn btn--secondary btn--sm" data-page="p4">部署</button></div>
+            </div>
+
+            <div class="proj" data-page="p2">
+              <div class="proj__type proj__type--java">JAVA</div>
+              <div class="proj__info">
+                <div class="proj__name">后台系统 <span class="badge">从未部署</span></div>
+                <div class="proj__path">/Users/liuli/projects/admin-portal</div>
+              </div>
+              <div class="proj__meta">
+                <div class="proj__stat"><b>1</b><span>目标</span></div>
+                <div class="proj__stat"><b>—</b><span>最近部署</span></div>
+              </div>
+              <div class="proj__go"><button class="btn btn--secondary btn--sm" data-page="p4">部署</button></div>
+            </div>
+
+          </div>
+
+          <div class="notice mt-5" style="max-width:none">
+            <span class="notice__icon">i</span>
+            <div>所有项目配置、构建产物与凭据均保存在本机，不上传任何数据。</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ========== P2 项目详情 ========== -->
+      <section class="page" id="p2">
+        <div class="toolbar">
+          <div class="toolbar__title">
+            官网
+            <span class="stack stack--vue">VUE</span>
+          </div>
+          <div class="row row--gap">
+            <button class="btn btn--ghost btn--sm">导出配置</button>
+            <button class="btn btn--secondary btn--sm">预览命令</button>
+            <button class="btn btn--primary btn--sm" data-page="p4">部署到 生产-站点A</button>
+          </div>
+        </div>
+
+        <div class="body">
+          <div class="proj-head">
+            <div>
+              <div class="proj-head__title">官网</div>
+              <div class="proj-head__path">/Users/liuli/projects/official-site</div>
+            </div>
+          </div>
+
+          <div class="detail mt-5">
+
+            <!-- 左列 -->
+            <div class="detail__col">
+
+              <!-- 识别结果卡 -->
+              <div class="card" style="border-color:var(--accent-border)">
+                <div class="card__head">
+                  <div class="card__title">
+                    <span class="conf conf--high">高置信</span>
+                    识别结果
+                  </div>
+                  <span class="faint mono" style="font-size:var(--t-2xs)">扫描 6 个文件 · 0.4s</span>
+                </div>
+                <div class="card__body" style="display:flex;flex-direction:column;gap:var(--s-4)">
+                  <div class="col gap-2">
+                    <span class="faint" style="font-size:var(--t-2xs);letter-spacing:0.06em;text-transform:uppercase">判定依据</span>
+                    <div class="row row--gap" style="flex-wrap:wrap">
+                      <span class="src-tag">package.json · 含 vue 依赖</span>
+                      <span class="src-tag">vite.config.ts</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- 构建配置 -->
+              <div class="card">
+                <div class="card__head">
+                  <div class="card__title">构建配置</div>
+                  <button class="btn btn--ghost btn--sm">重新推断</button>
+                </div>
+                <div class="card__body" style="display:flex;flex-direction:column;gap:var(--s-4)">
+                  <div class="field-row">
+                    <div class="infer-field">
+                      <div class="infer-field__label">包管理器 <span class="src-tag">pnpm-lock.yaml</span></div>
+                      <div class="infer-field__box"><span>pnpm 9.1</span><em>编辑</em></div>
+                    </div>
+                    <div class="infer-field">
+                      <div class="infer-field__label">产物路径 <span class="src-tag">vite.config.ts</span></div>
+                      <div class="infer-field__box"><span>dist</span><em>编辑</em></div>
+                    </div>
+                  </div>
+                  <div class="field">
+                    <label class="label">安装命令 <span class="src-tag src-tag--custom">已自定义</span></label>
+                    <input class="input input--mono" value="pnpm install --frozen-lockfile --prefer-offline">
+                  </div>
+                  <div class="field">
+                    <label class="label">构建命令</label>
+                    <input class="input input--mono" value="pnpm run build">
+                  </div>
+                </div>
+                <div class="card__foot">
+                  <span class="faint" style="font-size:var(--t-2xs)">修改后标记为「已自定义」，重新推断不会覆盖</span>
+                  <button class="btn btn--secondary btn--sm">预览将执行的命令</button>
+                </div>
+              </div>
+
+              <!-- 排除规则 -->
+              <div class="card">
+                <div class="card__head"><div class="card__title">排除规则</div></div>
+                <div class="card__body">
+                  <div class="row gap-2" style="flex-wrap:wrap">
+                    <span class="badge mono">.git</span>
+                    <span class="badge mono">.DS_Store</span>
+                    <span class="badge mono">*.log</span>
+                    <span class="badge mono">*.map</span>
+                    <span class="badge mono">src/</span>
+                    <button class="btn btn--ghost btn--sm">+ 添加</button>
+                  </div>
+                  <p class="hint mt-3">当前策略：只上传 <span class="mono">dist/</span> 内产物，其余目录不参与打包。</p>
+                </div>
+              </div>
+
+            </div>
+
+            <!-- 右列 -->
+            <div class="detail__col">
+
+              <div class="card">
+                <div class="card__head">
+                  <div class="card__title">部署目标 <span class="badge">2</span></div>
+                  <button class="btn btn--secondary btn--sm" data-page="p3">+ 添加目标</button>
+                </div>
+                <div class="card__body" style="display:flex;flex-direction:column;gap:var(--s-2)">
+                  <div class="target" data-page="p3">
+                    <div class="target__main">
+                      <div class="target__name">
+                        生产-站点A
+                        <span class="badge badge--warning">生产</span>
+                      </div>
+                      <div class="target__addr"><span class="target__srv">生产机 A</span> · /www/site-a · 版本目录</div>
+                    </div>
+                    <div class="target__last">
+                      <span class="badge badge--success badge--dot">成功</span>
+                      <div class="faint mono" style="font-size:var(--t-2xs);margin-top:3px">3m 前</div>
+                    </div>
+                  </div>
+                  <div class="target" data-page="p3">
+                    <div class="target__main">
+                      <div class="target__name">
+                        测试-预览站
+                        <span class="badge">测试</span>
+                      </div>
+                      <div class="target__addr"><span class="target__srv">测试机 B</span> · /www/preview · 版本目录</div>
+                    </div>
+                    <div class="target__last">
+                      <span class="badge badge--success badge--dot">成功</span>
+                      <div class="faint mono" style="font-size:var(--t-2xs);margin-top:3px">昨天</div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="card">
+                <div class="card__head">
+                  <div class="card__title">最近操作</div>
+                  <button class="btn btn--ghost btn--sm" data-page="p5">全部版本</button>
+                </div>
+                <div class="card__body" style="display:flex;flex-direction:column;gap:var(--s-3)">
+                  <div>
+                    <div class="row row--between">
+                      <div class="row row--gap">
+                        <span class="optag optag--deploy">部署</span>
+                        <span class="mono" style="font-size:var(--t-sm);color:var(--text-primary)">20261201-2200</span>
+                      </div>
+                      <span class="badge badge--success">成功</span>
+                    </div>
+                    <div class="row row--between faint" style="font-size:var(--t-xs);margin-top:4px">
+                      <span>生产-站点A</span><span class="mono">2.1 MB · 42.1s</span>
+                    </div>
+                  </div>
+                  <div class="divider" style="margin:0"></div>
+                  <div>
+                    <div class="row row--between">
+                      <div class="row row--gap">
+                        <span class="optag optag--rollback">回滚</span>
+                        <span class="mono" style="font-size:var(--t-sm);color:var(--text-primary)">20261129-1640</span>
+                      </div>
+                      <span class="badge badge--success">成功</span>
+                    </div>
+                    <div style="margin-top:5px;font-size:var(--t-xs);color:var(--text-secondary)">
+                      生产-站点A · 从 <span class="mono">20261130-0900</span> 退回到 <span class="mono" style="color:var(--text-primary)">20261129-1640</span>
+                    </div>
+                    <div class="faint mono" style="font-size:var(--t-2xs);margin-top:3px">11-29 09:20 · 2.0 MB · 26.4s</div>
+                  </div>
+                  <div class="divider" style="margin:0"></div>
+                  <button class="btn btn--secondary btn--sm btn--block" data-page="p5">选择版本回滚</button>
+                </div>
+              </div>
+
+              <div class="notice">
+                <span class="notice__icon">i</span>
+                <div style="font-size:var(--t-xs)">生产目标部署前会要求确认主机、目录与将执行的命令。</div>
+              </div>
+
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ========== P3 添加目标（抽屉） ========== -->
+      <section class="page" id="p3">
+        <div class="drawer-host">
+          <div class="scrim" data-page="p2"></div>
+
+          <div class="body" style="filter:none">
+            <div class="proj-head">
+              <div>
+                <div class="proj-head__title">官网</div>
+                <div class="proj-head__path">/Users/liuli/projects/official-site</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="drawer" style="top:0;bottom:0">
+            <div class="drawer__head">
+              <div>
+                <div style="font-size:var(--t-md);font-weight:600">部署目标</div>
+                <div class="hint" style="margin-top:2px">选服务器 + 填目录，两件事</div>
+              </div>
+              <button class="btn btn--ghost btn--sm btn--icon" data-page="p2">✕</button>
+            </div>
+
+            <div class="drawer__body">
+              <div class="field">
+                <label class="label">服务器 <span class="req">*</span></label>
+                <div class="server-pick">
+                  <span class="server-pick__name">生产机 A</span>
+                  <span class="server-pick__host">10.0.12.34:22</span>
+                  <span class="server-pick__caret">⌄</span>
+                </div>
+                <div class="pick-hint">
+                  <span>deploy · 密钥 ed25519 · 已验证</span>
+                  <button class="link-btn" style="margin-left:auto">+ 新建服务器</button>
+                </div>
+              </div>
+
+              <div class="field">
+                <label class="label">远端目录 <span class="req">*</span></label>
+                <input class="input input--mono" value="/www/site-a">
+                <span class="hint">这台机器上已用过的：<span class="mono">/www/site-a</span> · <span class="mono">/www/site-b</span></span>
+              </div>
+
+              <div class="field">
+                <label class="label">目标名称</label>
+                <input class="input" value="生产机 A / site-a">
+                <span class="hint">按服务器 + 目录自动生成，可改</span>
+              </div>
+
+              <div class="field">
+                <label class="label">部署模式</label>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:var(--s-2)">
+                  <div style="padding:var(--s-3);border:1px solid var(--accent-border);background:var(--accent-weak);border-radius:var(--r-sm)">
+                    <div style="font-size:var(--t-sm);font-weight:500;color:var(--accent)">版本目录模式 <span style="font-size:var(--t-2xs);opacity:.75">推荐</span></div>
+                    <div class="hint" style="margin-top:2px;font-size:var(--t-2xs)">releases + 软链切换</div>
+                  </div>
+                  <div style="padding:var(--s-3);border:1px solid var(--border-default);border-radius:var(--r-sm)">
+                    <div style="font-size:var(--t-sm)">覆盖模式</div>
+                    <div class="hint" style="margin-top:2px;font-size:var(--t-2xs)">直接写入并备份</div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="field">
+                <label class="label">环境标签</label>
+                <div class="row row--gap">
+                  <label class="check check--radio" style="font-size:var(--t-sm)"><input type="radio" name="denv" checked><span class="check__box"></span>生产</label>
+                  <label class="check check--radio" style="font-size:var(--t-sm)"><input type="radio" name="denv"><span class="check__box"></span>测试</label>
+                </div>
+                <span class="hint hint--warn">标记为生产后，每次部署都需要二次确认</span>
+              </div>
+
+              <div class="field">
+                <label class="label">后置命令</label>
+                <div style="display:flex;flex-direction:column;gap:var(--s-2)">
+                  <div class="row row--gap" style="padding:var(--s-2);background:var(--bg-inset);border:1px solid var(--border-default);border-radius:var(--r-sm)">
+                    <span class="mono faint" style="font-size:var(--t-2xs);width:12px">1</span>
+                    <input class="input input--mono grow" value="pm2 restart official-site" style="height:26px;font-size:var(--t-xs)">
+                    <button class="btn btn--ghost btn--sm btn--icon">✕</button>
+                  </div>
+                  <button class="btn btn--ghost btn--sm" style="align-self:flex-start">+ 添加命令</button>
+                </div>
+              </div>
+
+              <div class="precheck-box">
+                <div class="precheck-box__title">保存后会自动做</div>
+                <div class="precheck-box__row"><span class="tick">·</span>校验目录可写、探测是否支持软链切换</div>
+                <div class="precheck-box__row"><span class="tick">·</span>首次部署先备份该目录现有内容，再写入</div>
+                <div class="precheck-box__row"><span class="tick">·</span>以上都在部署前的「准备」阶段完成，失败则不上传</div>
+              </div>
+            </div>
+
+            <div class="drawer__foot">
+              <button class="btn btn--ghost" data-page="p2">取消</button>
+              <button class="btn btn--primary grow" data-page="p2">保存目标</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ========== P4 部署执行 ========== -->
+      <section class="page" id="p4">
+        <div class="run">
+
+          <div class="run__head">
+            <div>
+              <div class="run__title">
+                <span id="runTitleText">官网 · 生产-站点A</span>
+                <span class="optag optag--rollback" id="runModeTag" style="display:none">回滚</span>
+                <span class="badge badge--warning">生产</span>
+                <span class="badge badge--accent badge--dot" id="runStateBadge">传输中</span>
+              </div>
+              <div class="run__sub" id="runSub">生产机 A · /www/site-a · 版本目录模式</div>
+            </div>
+            <div class="row row--gap">
+              <div class="segment" id="runSegment">
+                <button class="segment__item" aria-selected="true" data-run="running">进行中</button>
+                <button class="segment__item" data-run="success">已成功</button>
+                <button class="segment__item" data-run="failed">已失败</button>
+                <button class="segment__item" data-run="rollback">已回滚</button>
+              </div>
+              <button class="btn btn--secondary btn--sm" id="abortBtn">中止部署</button>
+            </div>
+          </div>
+
+          <!-- ===== 三阶段进度：进行中 ===== -->
+          <div class="run__steps" id="stepsRunning">
+            <div class="phases">
+              <div class="phase phase--done">
+                <div class="phase__head"><span class="phase__idx">✓</span><span class="phase__name">准备</span><span class="phase__time">44.3s</span></div>
+                <div class="phase__desc">本地构建并打包</div>
+                <div class="phase__bar"><span></span></div>
+              </div>
+              <div class="phase-arrow">›</div>
+              <div class="phase phase--running">
+                <div class="phase__head"><span class="phase__idx">2</span><span class="phase__name">传输</span><span class="phase__time">6.8s</span></div>
+                <div class="phase__desc">备份线上，上传新文件</div>
+                <div class="phase__bar"><span style="width:25%"></span></div>
+              </div>
+              <div class="phase-arrow">›</div>
+              <div class="phase">
+                <div class="phase__head"><span class="phase__idx">3</span><span class="phase__name">上线</span></div>
+                <div class="phase__desc">切换版本并重启服务</div>
+                <div class="phase__bar"><span></span></div>
+              </div>
+            </div>
+            <div class="nowbar">
+              <span class="nowbar__dot"></span>
+              <span>正在上传文件</span>
+              <span class="mono" style="color:var(--text-primary)">128</span><span class="faint">/ 512</span>
+              <span class="faint">·</span>
+              <span class="faint mono">1.5 MB/s · 剩余约 12s</span>
+              <div class="nowbar__tail"><span class="faint">线上仍是旧版本，不影响访问</span></div>
+            </div>
+            <button class="detail-toggle" aria-expanded="false">
+              <span class="detail-toggle__caret">▶</span>
+              <span>查看执行细节（8 步）</span>
+              <span class="mono" style="margin-left:auto">排查时用</span>
+            </button>
+            <div class="detail-panel">
+              <div class="stepper">
+                <div class="step step--done"><div class="step__node">✓</div><div class="step__label">环境预检</div><div class="step__time">0.8s</div></div>
+                <div class="step step--done"><div class="step__node">✓</div><div class="step__label">构建</div><div class="step__time">42.1s</div></div>
+                <div class="step step--done"><div class="step__node">✓</div><div class="step__label">打包</div><div class="step__time">1.4s</div></div>
+                <div class="step step--done"><div class="step__node">✓</div><div class="step__label">远端备份</div><div class="step__time">2.3s</div></div>
+                <div class="step step--running"><div class="step__node">5</div><div class="step__label">上传</div><div class="step__time">6.8s</div></div>
+                <div class="step"><div class="step__node">6</div><div class="step__label">切换</div><div class="step__time"></div></div>
+                <div class="step"><div class="step__node">7</div><div class="step__label">后置命令</div><div class="step__time"></div></div>
+                <div class="step"><div class="step__node">8</div><div class="step__label">完成</div><div class="step__time"></div></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- ===== 三阶段进度：已成功 ===== -->
+          <div class="run__steps" id="stepsSuccess" style="display:none">
+            <div class="phases">
+              <div class="phase phase--done">
+                <div class="phase__head"><span class="phase__idx">✓</span><span class="phase__name">准备</span><span class="phase__time">44.3s</span></div>
+                <div class="phase__desc">本地构建并打包</div>
+                <div class="phase__bar"><span></span></div>
+              </div>
+              <div class="phase-arrow">›</div>
+              <div class="phase phase--done">
+                <div class="phase__head"><span class="phase__idx">✓</span><span class="phase__name">传输</span><span class="phase__time">9.4s</span></div>
+                <div class="phase__desc">备份线上，上传新文件</div>
+                <div class="phase__bar"><span></span></div>
+              </div>
+              <div class="phase-arrow">›</div>
+              <div class="phase phase--done">
+                <div class="phase__head"><span class="phase__idx">✓</span><span class="phase__name">上线</span><span class="phase__time">4.1s</span></div>
+                <div class="phase__desc">切换版本并重启服务</div>
+                <div class="phase__bar"><span></span></div>
+              </div>
+            </div>
+            <div class="nowbar">
+              <span class="nowbar__dot nowbar__dot--ok"></span>
+              <span>部署完成，线上已是新版本</span>
+              <span class="faint">·</span>
+              <span class="faint mono">总耗时 58.0s</span>
+              <div class="nowbar__tail"><span class="faint">如需退回，到版本管理选择要回滚到的版本</span></div>
+            </div>
+            <button class="detail-toggle" aria-expanded="false">
+              <span class="detail-toggle__caret">▶</span>
+              <span>查看执行细节（8 步）</span>
+              <span class="mono" style="margin-left:auto">排查时用</span>
+            </button>
+            <div class="detail-panel">
+              <div class="stepper">
+                <div class="step step--done"><div class="step__node">✓</div><div class="step__label">环境预检</div><div class="step__time">0.8s</div></div>
+                <div class="step step--done"><div class="step__node">✓</div><div class="step__label">构建</div><div class="step__time">42.1s</div></div>
+                <div class="step step--done"><div class="step__node">✓</div><div class="step__label">打包</div><div class="step__time">1.4s</div></div>
+                <div class="step step--done"><div class="step__node">✓</div><div class="step__label">远端备份</div><div class="step__time">2.3s</div></div>
+                <div class="step step--done"><div class="step__node">✓</div><div class="step__label">上传</div><div class="step__time">9.1s</div></div>
+                <div class="step step--done"><div class="step__node">✓</div><div class="step__label">切换</div><div class="step__time">0.3s</div></div>
+                <div class="step step--done"><div class="step__node">✓</div><div class="step__label">后置命令</div><div class="step__time">1.9s</div></div>
+                <div class="step step--done"><div class="step__node">✓</div><div class="step__label">完成</div><div class="step__time">58.0s</div></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- ===== 三阶段进度：已回滚（目标版本低于原版本） ===== -->
+          <div class="run__steps" id="stepsRollback" style="display:none">
+            <div class="phases">
+              <div class="phase phase--skipped">
+                <div class="phase__head"><span class="phase__idx">–</span><span class="phase__name">准备</span><span class="phase__time">跳过</span></div>
+                <div class="phase__desc">直接取本地版本包，不重新构建</div>
+                <div class="phase__bar"><span></span></div>
+              </div>
+              <div class="phase-arrow">›</div>
+              <div class="phase phase--done">
+                <div class="phase__head"><span class="phase__idx">✓</span><span class="phase__name">传输</span><span class="phase__time">21.9s</span></div>
+                <div class="phase__desc">备份线上，上传指定版本</div>
+                <div class="phase__bar"><span></span></div>
+              </div>
+              <div class="phase-arrow">›</div>
+              <div class="phase phase--done">
+                <div class="phase__head"><span class="phase__idx">✓</span><span class="phase__name">上线</span><span class="phase__time">4.5s</span></div>
+                <div class="phase__desc">切回旧版本并重启服务</div>
+                <div class="phase__bar"><span></span></div>
+              </div>
+            </div>
+            <div class="nowbar">
+              <span class="nowbar__dot nowbar__dot--ok"></span>
+              <span>已从 <span class="mono" style="color:var(--text-primary)">20261201-2200</span> 切回 <span class="mono" style="color:var(--text-primary)">20261129-1640</span></span>
+              <span class="faint">·</span>
+              <span class="faint mono">总耗时 26.4s</span>
+              <div class="nowbar__tail"><span class="faint">线上现为旧版本，可再次回滚回来</span></div>
+            </div>
+            <button class="detail-toggle" aria-expanded="false">
+              <span class="detail-toggle__caret">▶</span>
+              <span>查看执行细节（8 步）</span>
+              <span class="mono" style="margin-left:auto">排查时用</span>
+            </button>
+            <div class="detail-panel">
+              <div class="stepper">
+                <div class="step step--done"><div class="step__node">✓</div><div class="step__label">环境预检</div><div class="step__time">0.6s</div></div>
+                <div class="step step--skipped"><div class="step__node">–</div><div class="step__label">构建</div><div class="step__time">跳过</div></div>
+                <div class="step step--skipped"><div class="step__node">–</div><div class="step__label">打包</div><div class="step__time">跳过</div></div>
+                <div class="step step--done"><div class="step__node">✓</div><div class="step__label">远端备份</div><div class="step__time">2.1s</div></div>
+                <div class="step step--done"><div class="step__node">✓</div><div class="step__label">上传</div><div class="step__time">21.9s</div></div>
+                <div class="step step--done"><div class="step__node">✓</div><div class="step__label">切换</div><div class="step__time">0.3s</div></div>
+                <div class="step step--done"><div class="step__node">✓</div><div class="step__label">后置命令</div><div class="step__time">1.8s</div></div>
+                <div class="step step--done"><div class="step__node">✓</div><div class="step__label">完成</div><div class="step__time">26.4s</div></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- ===== 三阶段进度：已失败 ===== -->
+          <div class="run__steps" id="stepsFailed" style="display:none">
+            <div class="phases">
+              <div class="phase phase--done">
+                <div class="phase__head"><span class="phase__idx">✓</span><span class="phase__name">准备</span><span class="phase__time">44.3s</span></div>
+                <div class="phase__desc">本地构建并打包</div>
+                <div class="phase__bar"><span></span></div>
+              </div>
+              <div class="phase-arrow">›</div>
+              <div class="phase phase--failed">
+                <div class="phase__head"><span class="phase__idx">✕</span><span class="phase__name">传输</span><span class="phase__time">中断 18s</span></div>
+                <div class="phase__desc">已传 70%，已中止</div>
+                <div class="phase__bar"><span style="width:70%"></span></div>
+              </div>
+              <div class="phase-arrow">›</div>
+              <div class="phase phase--skipped">
+                <div class="phase__head"><span class="phase__idx">3</span><span class="phase__name">上线</span></div>
+                <div class="phase__desc">未执行</div>
+                <div class="phase__bar"><span></span></div>
+              </div>
+            </div>
+            <div class="nowbar">
+              <span class="nowbar__dot nowbar__dot--fail"></span>
+              <span style="color:var(--danger)">上传中断，线上内容未变更</span>
+              <span class="faint">·</span>
+              <span class="faint">远端临时文件已自动清理</span>
+              <div class="nowbar__tail"><span class="faint mono">LDP-0303</span></div>
+            </div>
+            <button class="detail-toggle" aria-expanded="false">
+              <span class="detail-toggle__caret">▶</span>
+              <span>查看执行细节（8 步）</span>
+              <span class="mono" style="margin-left:auto">停在「上传」</span>
+            </button>
+            <div class="detail-panel">
+              <div class="stepper">
+                <div class="step step--done"><div class="step__node">✓</div><div class="step__label">环境预检</div><div class="step__time">0.8s</div></div>
+                <div class="step step--done"><div class="step__node">✓</div><div class="step__label">构建</div><div class="step__time">42.1s</div></div>
+                <div class="step step--done"><div class="step__node">✓</div><div class="step__label">打包</div><div class="step__time">1.4s</div></div>
+                <div class="step step--done"><div class="step__node">✓</div><div class="step__label">远端备份</div><div class="step__time">2.3s</div></div>
+                <div class="step step--failed"><div class="step__node">✕</div><div class="step__label">上传</div><div class="step__time">失败 18s</div></div>
+                <div class="step"><div class="step__node">6</div><div class="step__label">切换</div><div class="step__time"></div></div>
+                <div class="step"><div class="step__node">7</div><div class="step__label">后置命令</div><div class="step__time"></div></div>
+                <div class="step"><div class="step__node">8</div><div class="step__label">完成</div><div class="step__time"></div></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="run__body">
+
+            <!-- 进行中 -->
+            <div id="bodyRunning" style="display:flex;flex-direction:column;gap:var(--s-3);flex:1;min-height:0">
+              <div class="log grow" style="min-height:0">
+                <div class="log__bar">
+                  <div class="row row--gap">
+                    <span>技术日志</span>
+                    <span class="faint" style="font-size:var(--t-2xs)">仅排查时需要看</span>
+                  </div>
+                  <div class="row row--gap">
+                    <span class="faint">自动滚动</span>
+                    <button class="switch" aria-checked="true" style="transform:scale(0.78)"></button>
+                    <button class="btn btn--ghost btn--sm">导出</button>
+                  </div>
+                </div>
+                <div class="log__body" style="height:100%">
+                  <div class="log__line log__line--cmd"><span class="log__ln">1</span><span class="log__ts">22:04:31</span><span class="log__msg">$ pnpm install --frozen-lockfile --prefer-offline</span></div>
+                  <div class="log__line"><span class="log__ln">2</span><span class="log__ts">22:04:35</span><span class="log__msg">Packages: +412  ·  Reused 386  ·  Downloaded 26</span></div>
+                  <div class="log__line log__line--ok"><span class="log__ln">3</span><span class="log__ts">22:04:41</span><span class="log__msg">✓ 依赖安装完成（6.2s）</span></div>
+                  <div class="log__line log__line--cmd"><span class="log__ln">4</span><span class="log__ts">22:04:41</span><span class="log__msg">$ pnpm run build</span></div>
+                  <div class="log__line log__line--muted"><span class="log__ln">5</span><span class="log__ts">22:04:42</span><span class="log__msg">vite v5.2.11 building for production...</span></div>
+                  <div class="log__line"><span class="log__ln">6</span><span class="log__ts">22:05:04</span><span class="log__msg">✓ 1284 modules transformed.</span></div>
+                  <div class="log__line"><span class="log__ln">7</span><span class="log__ts">22:05:12</span><span class="log__msg">dist/index.html                     0.62 kB │ gzip:  0.38 kB</span></div>
+                  <div class="log__line"><span class="log__ln">8</span><span class="log__ts">22:05:12</span><span class="log__msg">dist/assets/index-8f2a1c.js         142.31 kB │ gzip: 46.12 kB</span></div>
+                  <div class="log__line"><span class="log__ln">9</span><span class="log__ts">22:05:12</span><span class="log__msg">dist/assets/index-2b7d9e.css         18.44 kB │ gzip:  4.21 kB</span></div>
+                  <div class="log__line log__line--ok"><span class="log__ln">10</span><span class="log__ts">22:05:13</span><span class="log__msg">✓ built in 31.2s</span></div>
+                  <div class="log__line log__line--warn"><span class="log__ln">11</span><span class="log__ts">22:05:13</span><span class="log__msg">▲ 产物中含 2 个 .map 文件，已按排除规则跳过</span></div>
+                  <div class="log__line log__line--cmd"><span class="log__ln">12</span><span class="log__ts">22:05:14</span><span class="log__msg">$ tar -czf release-20261201-2200.tar.gz -C dist .</span></div>
+                  <div class="log__line"><span class="log__ln">13</span><span class="log__ts">22:05:16</span><span class="log__msg">✓ 打包完成 · 2.1 MB</span></div>
+                  <div class="log__line log__line--cmd"><span class="log__ln">14</span><span class="log__ts">22:05:16</span><span class="log__msg">$ ssh deploy@10.0.12.34 · 备份远端当前版本</span></div>
+                  <div class="log__line"><span class="log__ln">15</span><span class="log__ts">22:05:18</span><span class="log__msg">✓ 已备份至 releases/20261130-0900（保留 3 个版本）</span></div>
+                  <div class="log__line log__line--cmd"><span class="log__ln">16</span><span class="log__ts">22:05:19</span><span class="log__msg">$ sftp put → /www/site-a/.ldp_tmp/</span></div>
+                  <div class="log__line"><span class="log__ln">17</span><span class="log__ts">22:05:22</span><span class="log__msg">uploaded dist/assets/index-8f2a1c.js</span></div>
+                  <div class="log__line log__line--warn"><span class="log__ln">18</span><span class="log__ts">22:05:24</span><span class="log__msg">▲ 上传速率下降至 1.5 MB/s，网络可能波动</span></div>
+                  <div class="log__line" style="margin-top:4px"><span class="log__ln"></span><span class="log__msg" style="color:var(--accent)">▌</span></div>
+                </div>
+              </div>
+            </div>
+
+            <!-- 已成功 -->
+            <div id="bodySuccess" style="display:none;flex-direction:column;gap:var(--s-4)">
+              <div class="result-card">
+                <div class="result-card__icon">✓</div>
+                <div class="grow">
+                  <div style="font-size:var(--t-md);font-weight:600">部署成功</div>
+                  <div class="faint" style="font-size:var(--t-sm);margin-top:2px">
+                    版本 <span class="mono" style="color:var(--text-primary)">20261201-2200</span> · 总耗时 58.0s · 2.1 MB
+                  </div>
+                </div>
+                <button class="btn btn--secondary btn--sm">查看日志</button>
+                <button class="btn btn--secondary btn--sm" data-page="p5">选择版本回滚</button>
+              </div>
+
+              <div class="card">
+                <div class="card__head"><div class="card__title">后置命令执行结果</div></div>
+                <div class="card__body" style="display:flex;flex-direction:column;gap:var(--s-2)">
+                  <div class="row row--between" style="padding:var(--s-2) var(--s-3);background:var(--bg-inset);border-radius:var(--r-sm)">
+                    <span class="mono" style="font-size:var(--t-xs);color:var(--text-primary)">pm2 restart official-site</span>
+                    <span class="badge badge--success">退出码 0 · 1.9s</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="notice">
+                <span class="notice__icon">i</span>
+                <div>本次产物已存入本地版本库。当前保留 3 个版本，更早的 <span class="mono">20261129-1120</span> 已自动清理。</div>
+              </div>
+            </div>
+
+            <!-- 已失败 -->
+            <div id="bodyFailed" style="display:none;flex-direction:column;gap:var(--s-4)">
+              <div class="result-card result-card--fail">
+                <div class="result-card__icon">✕</div>
+                <div class="grow">
+                  <div style="font-size:var(--t-md);font-weight:600">上传失败 · LDP-0303</div>
+                  <div class="faint" style="font-size:var(--t-sm);margin-top:2px">
+                    连接被对方重置（已完成 70%）。远端临时文件已清理，线上内容未变更。
+                  </div>
+                </div>
+                <button class="btn btn--secondary btn--sm">导出日志</button>
+                <button class="btn btn--primary btn--sm">重试</button>
+              </div>
+
+              <div class="card">
+                <div class="card__head"><div class="card__title">可能的原因</div></div>
+                <div class="card__body">
+                  <ul class="spec-li" style="padding-left:16px;margin:0">
+                    <li>网络中断或 SSH 连接被服务端主动断开（超时设置过短）</li>
+                    <li>远端磁盘空间不足，写入被拒绝</li>
+                    <li>目标服务器限制单连接带宽或文件数</li>
+                  </ul>
+                  <p class="hint mt-3">建议：确认网络后重试；若反复中断，检查服务端 <span class="mono">MaxSessions</span> 与磁盘余量。</p>
+                </div>
+              </div>
+            </div>
+
+            <!-- 已回滚：核心是「从哪个版本退到哪个版本」的对照 -->
+            <div id="bodyRollback" style="display:none;flex-direction:column;gap:var(--s-4)">
+              <div class="result-card">
+                <div class="result-card__icon">✓</div>
+                <div class="grow">
+                  <div style="font-size:var(--t-md);font-weight:600">
+                    已回滚至 <span class="mono">20261129-1640</span>
+                  </div>
+                  <div class="faint" style="font-size:var(--t-sm);margin-top:2px">
+                    生产-站点A · 原版本 20261201-2200 已下线，仍保留在版本库 · 总耗时 26.4s
+                  </div>
+                </div>
+                <button class="btn btn--secondary btn--sm">查看日志</button>
+                <button class="btn btn--secondary btn--sm">回到 20261201-2200</button>
+              </div>
+
+              <div class="card">
+                <div class="card__head">
+                  <div class="card__title">本次版本变更</div>
+                  <span class="optag optag--rollback">回滚</span>
+                </div>
+                <div class="card__body" style="display:flex;flex-direction:column;gap:var(--s-4)">
+                  <div class="rb-flow">
+                    <div class="rb-card">
+                      <div class="rb-card__k">回滚前 · 线上</div>
+                      <div class="rb-card__v">20261201-2200</div>
+                      <div class="rb-card__m">今天 22:00 部署 · 2.1 MB</div>
+                    </div>
+                    <span class="rb-arrow">→</span>
+                    <div class="rb-card rb-card--to">
+                      <div class="rb-card__k">回滚后 · 线上</div>
+                      <div class="rb-card__v">20261129-1640</div>
+                      <div class="rb-card__m">11-29 16:40 部署 · 2.0 MB</div>
+                    </div>
+                  </div>
+                  <div class="confirm-facts" style="margin-top:0">
+                    <div class="confirm-facts__row"><span>目标</span><span>生产-站点A · 生产机 A</span></div>
+                    <div class="confirm-facts__row"><span>远端目录</span><span>/www/site-a</span></div>
+                    <div class="confirm-facts__row"><span>部署模式</span><span>版本目录 · current → releases/20261129-1640</span></div>
+                    <div class="confirm-facts__row"><span>后置命令</span><span>pm2 restart official-site · 退出码 0</span></div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="notice">
+                <span class="notice__icon">i</span>
+                <div>回滚会生成一条「回滚」类型的新记录，不覆盖原部署记录。两个版本都还在版本库，可反复切换。</div>
+              </div>
+            </div>
+
+          </div>
+
+          <div class="run__foot">
+            <div class="row row--gap">
+              <span class="mono">/www/site-a</span>
+              <span>·</span>
+              <span>版本目录模式</span>
+              <span>·</span>
+              <span class="mono">2.1 MB</span>
+            </div>
+            <div class="row row--gap" id="footRunning">
+              <span>已进行 6.8s</span>
+              <span>·</span>
+              <span>预计剩余 12s</span>
+            </div>
+            <div class="row row--gap" id="footSuccess" style="display:none">
+              <span style="color:var(--success)">✓ 三个阶段全部完成 · 线上已生效</span>
+            </div>
+            <div class="row row--gap" id="footFailed" style="display:none">
+              <span style="color:var(--danger)">✕ 中止于「传输」阶段</span>
+            </div>
+            <div class="row row--gap" id="footRollback" style="display:none">
+              <span style="color:var(--success)">✓ 回滚完成 · 线上已切回 20261129-1640</span>
+              <span class="faint">·</span>
+              <span class="faint">原版本 20261201-2200 仍在版本库</span>
+            </div>
+          </div>
+
+        </div>
+      </section>
+
+      <!-- ========== P7 服务器（主机凭证集中管理） ========== -->
+      <section class="page" id="p7">
+        <div class="toolbar">
+          <div class="toolbar__title">服务器 <span class="badge">3</span></div>
+          <div class="row row--gap">
+            <button class="btn btn--primary btn--sm">+ 添加服务器</button>
+          </div>
+        </div>
+        <div class="body">
+          <div class="srv-topbar" style="margin-bottom:var(--s-5)">
+            <div>地址和凭证只配一次。之后给任何项目添加目标，只需选服务器 + 填目录。</div>
+            <span style="margin-left:auto;white-space:nowrap">凭证存系统钥匙串，不写入数据库</span>
+          </div>
+
+          <div class="srv-list">
+
+            <!-- 有引用：不可删 -->
+            <div class="srv">
+              <div class="srv__main">
+                <div class="srv__id">
+                  <span class="srv__name">生产机 A</span>
+                  <span class="badge badge--success badge--dot">已连接</span>
+                  <span class="srv__host" style="margin-left:auto">10.0.12.34:22</span>
+                </div>
+                <div class="srv__meta">
+                  <span>deploy</span><span class="dot">·</span>
+                  <span>密钥 ed25519</span><span class="dot">·</span>
+                  <span class="mono">SHA256:9f2c…a41d</span><span class="dot">·</span>
+                  <span>3 分钟前测试通过</span>
+                </div>
+                <div class="srv__refs">
+                  <span style="font-size:var(--t-2xs);color:var(--text-tertiary)">被 2 个目标使用</span>
+                  <span class="ref-tag">官网 <span class="sep">/</span> 生产-站点A</span>
+                  <span class="ref-tag">企业站 <span class="sep">/</span> 生产</span>
+                </div>
+              </div>
+              <div class="srv__acts">
+                <button class="btn btn--ghost btn--sm">测试连接</button>
+                <button class="btn btn--secondary btn--sm">编辑</button>
+                <button class="btn btn--ghost btn--sm" disabled>删除</button>
+              </div>
+            </div>
+
+            <!-- 有引用：单目标 -->
+            <div class="srv">
+              <div class="srv__main">
+                <div class="srv__id">
+                  <span class="srv__name">测试机 B</span>
+                  <span class="badge badge--success badge--dot">已连接</span>
+                  <span class="srv__host" style="margin-left:auto">10.0.12.35:2222</span>
+                </div>
+                <div class="srv__meta">
+                  <span>deploy</span><span class="dot">·</span>
+                  <span>密码</span><span class="dot">·</span>
+                  <span>已存入钥匙串</span><span class="dot">·</span>
+                  <span>昨天测试通过</span>
+                </div>
+                <div class="srv__refs">
+                  <span style="font-size:var(--t-2xs);color:var(--text-tertiary)">被 1 个目标使用</span>
+                  <span class="ref-tag">官网 <span class="sep">/</span> 测试-预览站</span>
+                </div>
+              </div>
+              <div class="srv__acts">
+                <button class="btn btn--ghost btn--sm">测试连接</button>
+                <button class="btn btn--secondary btn--sm">编辑</button>
+                <button class="btn btn--ghost btn--sm" disabled>删除</button>
+              </div>
+            </div>
+
+            <!-- 无引用：可删 -->
+            <div class="srv srv--off">
+              <div class="srv__main">
+                <div class="srv__id">
+                  <span class="srv__name">旧测试机</span>
+                  <span class="badge">未验证</span>
+                  <span class="srv__host" style="margin-left:auto">192.168.1.88:22</span>
+                </div>
+                <div class="srv__meta">
+                  <span>root</span><span class="dot">·</span>
+                  <span>密钥 RSA</span><span class="dot">·</span>
+                  <span style="color:var(--warning)">从未连接成功</span>
+                </div>
+                <div class="srv__refs">
+                  <span style="font-size:var(--t-2xs);color:var(--text-tertiary)">没有目标在使用，可以安全删除</span>
+                </div>
+              </div>
+              <div class="srv__acts">
+                <button class="btn btn--ghost btn--sm">测试连接</button>
+                <button class="btn btn--secondary btn--sm">编辑</button>
+                <button class="btn btn--danger btn--sm">删除</button>
+              </div>
+            </div>
+
+          </div>
+
+          <div class="notice mt-5" style="max-width:none">
+            <span class="notice__icon">i</span>
+            <div>在这里改一次密码或换一次密钥，所有引用它的目标立即生效，不用逐个改。</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ========== P5 版本管理 ========== -->
+      <section class="page" id="p5">
+        <div class="toolbar">
+          <div class="toolbar__title">版本管理</div>
+          <div class="row row--gap">
+            <button class="btn btn--secondary btn--sm">打开版本库目录</button>
+            <button class="btn btn--danger btn--sm">删除所选</button>
+          </div>
+        </div>
+
+        <div class="body">
+          <div class="stat-grid">
+            <div class="stat-card">
+              <div class="stat__label">版本库占用</div>
+              <div class="stat-card__v"><span class="stat__value">4.2</span><span class="stat__unit">GB</span></div>
+            </div>
+            <div class="stat-card">
+              <div class="stat__label">本地版本数</div>
+              <div class="stat-card__v"><span class="stat__value">11</span><span class="stat__unit">个</span></div>
+            </div>
+            <div class="stat-card">
+              <div class="stat__label">保留策略</div>
+              <div class="stat-card__v"><span class="stat__value">3</span><span class="stat__unit">个 / 项目</span></div>
+            </div>
+            <div class="stat-card">
+              <div class="stat__label">最早版本</div>
+              <div class="stat-card__v"><span class="stat__value" style="font-size:var(--t-md)">11-28 09:12</span></div>
+            </div>
+          </div>
+
+          <div class="notice notice--warn mt-4">
+            <span class="notice__icon">!</span>
+            <div>项目「接口服务」的产物较大（48.6 MB / 次），当前保留 3 个版本约占 146 MB。如磁盘吃紧可在设置中调低保留数量。</div>
+          </div>
+
+          <div class="card mt-4">
+            <div class="card__head">
+              <div class="card__title">全部版本 <span class="badge">11</span></div>
+              <div class="row row--gap">
+                <select class="select" style="width:130px;height:28px;font-size:var(--t-sm)">
+                  <option>全部项目</option>
+                  <option>官网</option>
+                  <option>接口服务</option>
+                </select>
+                <select class="select" style="width:150px;height:28px;font-size:var(--t-sm)">
+                  <option>全部目标</option>
+                  <option>生产-站点A</option>
+                  <option>测试-预览站</option>
+                </select>
+              </div>
+            </div>
+            <div class="row row--gap" style="padding:0 var(--s-4) var(--s-2);gap:var(--s-5);font-size:var(--t-2xs);color:var(--text-tertiary)">
+              <span class="ver-live">当前线上</span>
+              <span>该目标此刻正在运行的版本</span>
+              <span class="faint">·</span>
+              <span>回滚以「目标」为单位：把某个目标的线上内容换回指定版本</span>
+            </div>
+            <div style="overflow:auto">
+              <table class="table">
+                <thead>
+                  <tr>
+                    <th style="width:36px"><label class="check"><input type="checkbox"><span class="check__box"></span></label></th>
+                    <th>版本 · 线上状态</th><th>项目 / 目标</th><th class="col-r">大小</th><th>部署状态</th><th class="col-r">时间</th><th style="width:158px"></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><label class="check"><input type="checkbox"><span class="check__box"></span></label></td>
+                    <td class="cell-strong">
+                      <div class="mono" style="font-size:var(--t-sm)">20261201-2200</div>
+                      <div class="ver-live" style="margin-top:3px">当前线上</div>
+                    </td>
+                    <td>官网 <span class="faint">/</span> 生产-站点A</td>
+                    <td class="col-r mono num" style="font-size:var(--t-sm)">2.1 MB</td>
+                    <td><span class="badge badge--success">成功</span></td>
+                    <td class="col-r mono num" style="font-size:var(--t-sm)">3 分钟前</td>
+                    <td class="col-r"><button class="btn btn--ghost btn--sm" disabled>已在线</button><button class="btn btn--ghost btn--sm">删除</button></td>
+                  </tr>
+                  <tr>
+                    <td><label class="check"><input type="checkbox"><span class="check__box"></span></label></td>
+                    <td class="cell-strong">
+                      <div class="mono" style="font-size:var(--t-sm)">20261201-1430</div>
+                      <div class="ver-live ver-live--off" style="margin-top:3px">已被替换</div>
+                    </td>
+                    <td>官网 <span class="faint">/</span> 测试-预览站</td>
+                    <td class="col-r mono num" style="font-size:var(--t-sm)">2.0 MB</td>
+                    <td><span class="badge badge--info">曾用于回滚</span></td>
+                    <td class="col-r mono num" style="font-size:var(--t-sm)">今天 14:30</td>
+                    <td class="col-r"><button class="btn btn--ghost btn--sm" data-page="p8">回滚到此处</button><button class="btn btn--ghost btn--sm">删除</button></td>
+                  </tr>
+                  <tr>
+                    <td><label class="check"><input type="checkbox"><span class="check__box"></span></label></td>
+                    <td class="cell-strong">
+                      <div class="mono" style="font-size:var(--t-sm)">20261201-1022</div>
+                      <div class="ver-live" style="margin-top:3px">当前线上</div>
+                    </td>
+                    <td>接口服务 <span class="faint">/</span> 生产</td>
+                    <td class="col-r mono num" style="font-size:var(--t-sm)">48.6 MB</td>
+                    <td><span class="badge badge--success">成功</span></td>
+                    <td class="col-r mono num" style="font-size:var(--t-sm)">今天 10:22</td>
+                    <td class="col-r"><button class="btn btn--ghost btn--sm" disabled>已在线</button><button class="btn btn--ghost btn--sm">删除</button></td>
+                  </tr>
+                  <tr>
+                    <td><label class="check"><input type="checkbox"><span class="check__box"></span></label></td>
+                    <td class="cell-strong">
+                      <div class="mono" style="font-size:var(--t-sm)">20261130-0900</div>
+                      <div class="ver-live ver-live--off" style="margin-top:3px">已被替换</div>
+                    </td>
+                    <td>后台系统 <span class="faint">/</span> 生产</td>
+                    <td class="col-r mono num" style="font-size:var(--t-sm)">62.4 MB</td>
+                    <td><span class="badge">文件缺失</span></td>
+                    <td class="col-r mono num" style="font-size:var(--t-sm)">昨天 09:00</td>
+                    <td class="col-r"><button class="btn btn--ghost btn--sm" disabled>回滚到此处</button><button class="btn btn--ghost btn--sm">删除</button></td>
+                  </tr>
+                  <tr>
+                    <td><label class="check"><input type="checkbox"><span class="check__box"></span></label></td>
+                    <td class="cell-strong">
+                      <div class="mono" style="font-size:var(--t-sm)">20261129-1640</div>
+                      <div class="ver-live ver-live--off" style="margin-top:3px">已被替换</div>
+                    </td>
+                    <td>官网 <span class="faint">/</span> 生产-站点A</td>
+                    <td class="col-r mono num" style="font-size:var(--t-sm)">2.0 MB</td>
+                    <td><span class="badge badge--success">成功</span></td>
+                    <td class="col-r mono num" style="font-size:var(--t-sm)">11-29 16:40</td>
+                    <td class="col-r"><button class="btn btn--ghost btn--sm" data-page="p8">回滚到此处</button><button class="btn btn--ghost btn--sm">删除</button></td>
+                  </tr>
+                  <tr>
+                    <td><label class="check"><input type="checkbox"><span class="check__box"></span></label></td>
+                    <td class="cell-strong">
+                      <div class="mono" style="font-size:var(--t-sm)">20261128-0912</div>
+                      <div class="ver-live" style="margin-top:3px">当前线上</div>
+                    </td>
+                    <td>企业站 <span class="faint">/</span> 生产</td>
+                    <td class="col-r mono num" style="font-size:var(--t-sm)">8.7 MB</td>
+                    <td><span class="badge badge--success">成功</span></td>
+                    <td class="col-r mono num" style="font-size:var(--t-sm)">11-28 09:12</td>
+                    <td class="col-r"><button class="btn btn--ghost btn--sm" disabled>已在线</button><button class="btn btn--ghost btn--sm">删除</button></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ========== P6 设置 ========== -->
+      <section class="page" id="p6">
+        <div class="toolbar">
+          <div class="toolbar__title">设置</div>
+        </div>
+
+        <div class="body">
+          <div class="set-grid">
+
+            <div class="set-nav">
+              <button class="is-on">版本与存储</button>
+              <button>日志</button>
+              <button>密钥与凭据</button>
+              <button>部署默认值</button>
+              <button>诊断信息</button>
+            </div>
+
+            <div style="display:flex;flex-direction:column;gap:var(--s-4);max-width:640px">
+
+              <div class="card">
+                <div class="card__head"><div class="card__title">版本保留</div></div>
+                <div class="card__body" style="padding-top:var(--s-2);padding-bottom:var(--s-2)">
+                  <div class="set-row">
+                    <div>
+                      <div class="set-row__t">每个项目保留版本数</div>
+                      <div class="set-row__d">超出后自动删除最旧版本。删除后的版本无法回滚。</div>
+                    </div>
+                    <div style="display:flex;align-items:center;gap:var(--s-3);flex:none">
+                      <input class="input mono" value="3" style="width:56px;text-align:center">
+                      <span class="faint" style="font-size:var(--t-xs)">个</span>
+                    </div>
+                  </div>
+                  <div class="set-row">
+                    <div>
+                      <div class="set-row__t">自动清理</div>
+                      <div class="set-row__d">关闭后仅提示超出，不自动删除任何文件。</div>
+                    </div>
+                    <button class="switch" aria-checked="true"></button>
+                  </div>
+                  <div class="set-row">
+                    <div>
+                      <div class="set-row__t">磁盘占用提醒阈值</div>
+                      <div class="set-row__d">版本库超过此值时在版本管理页顶部提示。</div>
+                    </div>
+                    <div style="display:flex;align-items:center;gap:var(--s-3);flex:none">
+                      <input class="input mono" value="20" style="width:56px;text-align:center">
+                      <span class="faint" style="font-size:var(--t-xs)">GB</span>
+                    </div>
+                  </div>
+                  <div class="set-row">
+                    <div>
+                      <div class="set-row__t">版本库位置</div>
+                      <div class="set-row__d mono" style="font-family:var(--font-mono);font-size:var(--t-xs);color:var(--text-secondary)">~/Library/Application Support/LDP/releases</div>
+                    </div>
+                    <button class="btn btn--secondary btn--sm">更改</button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="card">
+                <div class="card__head"><div class="card__title">日志</div></div>
+                <div class="card__body" style="padding-top:var(--s-2);padding-bottom:var(--s-2)">
+                  <div class="set-row">
+                    <div>
+                      <div class="set-row__t">部署日志保留天数</div>
+                      <div class="set-row__d">过期日志文件自动删除，部署记录仍保留可查。</div>
+                    </div>
+                    <div style="display:flex;align-items:center;gap:var(--s-3);flex:none">
+                      <input class="input mono" value="30" style="width:56px;text-align:center">
+                      <span class="faint" style="font-size:var(--t-xs)">天</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="card">
+                <div class="card__head"><div class="card__title">诊断信息</div></div>
+                <div class="card__body">
+                  <div class="cmd-block">
+                    <div class="cmd-block__row"><span class="cmd-block__cwd" style="margin-left:0">LDP</span><span class="cmd-block__cmd grow">v1.0.0 · macOS 15.2 arm64</span></div>
+                    <div class="cmd-block__row"><span class="cmd-block__cwd" style="margin-left:0">Node</span><span class="cmd-block__cmd grow">v20.11.1 · npm 10.2.4</span></div>
+                    <div class="cmd-block__row"><span class="cmd-block__cwd" style="margin-left:0">JDK</span><span class="cmd-block__cmd grow">17.0.9 · Maven 3.9.6</span></div>
+                    <div class="cmd-block__row"><span class="cmd-block__cwd" style="margin-left:0">PHP</span><span class="cmd-block__cmd grow">8.2.13 · Composer 2.7.1</span></div>
+                  </div>
+                  <div class="row row--gap mt-4">
+                    <button class="btn btn--secondary btn--sm">复制诊断信息</button>
+                    <span class="faint" style="font-size:var(--t-xs)">用于反馈问题时附上，不含任何凭据</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="notice notice--accent">
+                <span class="notice__icon">i</span>
+                <div>本工具不上传任何项目信息、路径、凭据或日志。全部数据保存在本机。</div>
+              </div>
+
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ========== P8 回滚确认（关键在于「从哪来 → 到哪去」） ========== -->
+      <section class="page" id="p8" style="position:relative">
+        <div class="drawer-host" style="height:100%">
+          <div class="scrim" data-page="p5"></div>
+          <div class="overlay" style="position:absolute;inset:0;background:transparent;backdrop-filter:none">
+            <div class="dialog" style="max-width:540px;max-height:calc(100% - 32px);overflow:auto">
+              <div class="dialog__head" style="display:flex;align-items:flex-start;justify-content:space-between;gap:var(--s-4)">
+                <div>
+                  <div class="dialog__title">
+                    回滚版本
+                    <span class="optag optag--rollback">回滚</span>
+                  </div>
+                  <div class="faint" style="font-size:var(--t-xs);margin-top:4px">把某个目标的线上内容，换回指定的历史版本</div>
+                </div>
+                <button class="btn btn--ghost btn--sm btn--icon" data-page="p5">✕</button>
+              </div>
+
+              <div class="dialog__body">
+                <div class="confirm-facts" style="margin-top:0">
+                  <div class="confirm-facts__row"><span>项目</span><span>官网</span></div>
+                  <div class="confirm-facts__row"><span>目标</span><span>生产-站点A · 生产</span></div>
+                  <div class="confirm-facts__row"><span>服务器</span><span>生产机 A · 10.0.12.34:22</span></div>
+                  <div class="confirm-facts__row"><span>远端目录</span><span>/www/site-a · 版本目录</span></div>
+                </div>
+
+                <div style="margin-top:var(--s-5)">
+                  <div class="label" style="margin-bottom:var(--s-2)">版本变化</div>
+                  <div class="rb-flow">
+                    <div class="rb-card">
+                      <div class="rb-card__k">现在线上</div>
+                      <div class="rb-card__v">20261201-2200</div>
+                      <div class="rb-card__m">今天 22:00 部署 · 2.1 MB</div>
+                    </div>
+                    <span class="rb-arrow">→</span>
+                    <div class="rb-card rb-card--to">
+                      <div class="rb-card__k">回滚至</div>
+                      <div class="rb-card__v">20261129-1640</div>
+                      <div class="rb-card__m">11-29 16:40 部署 · 2.0 MB</div>
+                    </div>
+                  </div>
+                </div>
+
+                <div style="margin-top:var(--s-5)">
+                  <div class="label" style="margin-bottom:var(--s-2)">将执行</div>
+                  <ol class="spec-li" style="margin:0;padding-left:18px">
+                    <li>从本地版本库取 <span class="mono">20261129-1640</span>，<strong>跳过构建</strong></li>
+                    <li>备份当前线上 <span class="mono">releases/20261201-2200</span></li>
+                    <li>上传并切换 <span class="mono">current</span> 软链</li>
+                    <li>执行后置命令 <span class="mono">pm2 restart official-site</span></li>
+                  </ol>
+                </div>
+
+                <div class="notice notice--warn" style="margin-top:var(--s-4)">
+                  <span class="notice__icon">!</span>
+                  <div>切换瞬间线上约 1–3 秒不可用。原版本不会删除，随时可以再回滚回来。</div>
+                </div>
+              </div>
+
+              <div class="dialog__foot" style="position:sticky;bottom:0;background:var(--bg-elevated);border-top:1px solid var(--border-subtle)">
+                <button class="btn btn--secondary" data-page="p5">取消</button>
+                <button class="btn btn--primary" data-page="p4" data-run="rollback">确认回滚</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+    </main>
+  </div>
+</div>
+
+<div class="proto-note">
+  <span>LDP 界面原型 · 六页 · 配合 PRD v1.2 · 可点击切换页面与执行状态</span>
+  <span class="mono">1440 × 900 · 深色 / 浅色双主题</span>
+</div>
+
+<script>
+  // 主题
+  const root = document.documentElement;
+  document.getElementById('themeToggle').addEventListener('click', () => {
+    root.dataset.theme = root.dataset.theme === 'light' ? 'dark' : 'light';
+  });
+
+  // 页面切换
+  function go(id) {
+    document.querySelectorAll('.page').forEach(p => p.classList.toggle('is-on', p.id === id));
+    document.querySelectorAll('.side__item').forEach(b => {
+      b.classList.toggle('is-on', b.dataset.page === id && (id === 'p1' || id === 'p5' || id === 'p6' || id === 'p7'));
+    });
+    document.querySelector('.main').scrollTop = 0;
+  }
+  document.addEventListener('click', e => {
+    // 执行细节折叠开关
+    const tgl = e.target.closest('.detail-toggle');
+    if (tgl) {
+      const open = tgl.getAttribute('aria-expanded') === 'true';
+      tgl.setAttribute('aria-expanded', open ? 'false' : 'true');
+      const panel = tgl.nextElementSibling;
+      if (panel) panel.classList.toggle('is-open', !open);
+      return;
+    }
+    // 关闭流程提示条
+    if (e.target.closest('.flow-hint__close')) {
+      const hint = e.target.closest('.flow-hint');
+      if (hint) hint.style.display = 'none';
+      return;
+    }
+    const t = e.target.closest('[data-page]');
+    if (!t) return;
+    go(t.dataset.page);
+    if (t.dataset.run && typeof setRun === 'function') setRun(t.dataset.run);
+  });
+
+  // 执行状态切换
+  const seg = document.getElementById('runSegment');
+  const map = {
+    running: { steps: 'stepsRunning', body: 'bodyRunning', foot: 'footRunning', badge: '传输中', badgeCls: 'badge--accent', abort: true },
+    success: { steps: 'stepsSuccess', body: 'bodySuccess', foot: 'footSuccess', badge: '已成功', badgeCls: 'badge--success', abort: false },
+    failed:  { steps: 'stepsFailed',  body: 'bodyFailed',  foot: 'footFailed',  badge: '已失败', badgeCls: 'badge--danger', abort: false },
+    rollback:{ steps: 'stepsRollback', body: 'bodyRollback', foot: 'footRollback', badge: '已回滚', badgeCls: 'badge--info', abort: false }
+  };
+  function setRun(state) {
+    const cfg = map[state];
+    ['stepsRunning','stepsSuccess','stepsFailed','stepsRollback'].forEach(id => {
+      document.getElementById(id).style.display = id === cfg.steps ? 'block' : 'none';
+    });
+    ['bodyRunning','bodySuccess','bodyFailed','bodyRollback'].forEach(id => {
+      const el = document.getElementById(id);
+      el.style.display = id === cfg.body ? 'flex' : 'none';
+    });
+    ['footRunning','footSuccess','footFailed','footRollback'].forEach(id => {
+      document.getElementById(id).style.display = id === cfg.foot ? 'flex' : 'none';
+    });
+    const badge = document.getElementById('runStateBadge');
+    badge.textContent = cfg.badge;
+    badge.className = 'badge badge--dot ' + cfg.badgeCls;
+    document.getElementById('abortBtn').style.display = cfg.abort ? 'inline-flex' : 'none';
+
+    // 回滚任务的标题与副标题必须带上「源版本 → 目标版本」
+    const isRb = state === 'rollback';
+    document.getElementById('runTitleText').textContent = isRb ? '回滚 · 官网 → 生产-站点A' : '官网 · 生产-站点A';
+    document.getElementById('runModeTag').style.display = isRb ? 'inline-flex' : 'none';
+    document.getElementById('runSub').textContent = isRb
+      ? '生产机 A · /www/site-a · 20261201-2200 → 20261129-1640'
+      : '生产机 A · /www/site-a · 版本目录模式';
+
+    if (seg) {
+      seg.querySelectorAll('.segment__item').forEach(b => {
+        b.setAttribute('aria-selected', b.dataset.run === state ? 'true' : 'false');
+      });
+    }
+  }
+  seg.addEventListener('click', e => {
+    const btn = e.target.closest('.segment__item');
+    if (!btn) return;
+    seg.querySelectorAll('.segment__item').forEach(b => b.setAttribute('aria-selected', 'false'));
+    btn.setAttribute('aria-selected', 'true');
+    setRun(btn.dataset.run);
+  });
+
+  // 开关 / 分段
+  document.querySelectorAll('.switch').forEach(sw => {
+    sw.addEventListener('click', () => {
+      sw.setAttribute('aria-checked', sw.getAttribute('aria-checked') === 'true' ? 'false' : 'true');
+    });
+  });
+  document.querySelectorAll('.segment').forEach(s => {
+    if (s.id === 'runSegment') return;
+    s.addEventListener('click', e => {
+      const b = e.target.closest('.segment__item');
+      if (!b) return;
+      s.querySelectorAll('.segment__item').forEach(x => x.setAttribute('aria-selected', 'false'));
+      b.setAttribute('aria-selected', 'true');
+    });
+  });
+  document.querySelectorAll('.set-nav').forEach(nav => {
+    nav.addEventListener('click', e => {
+      const b = e.target.closest('button');
+      if (!b) return;
+      nav.querySelectorAll('button').forEach(x => x.classList.remove('is-on'));
+      b.classList.add('is-on');
+    });
+  });
+
+  // 支持通过 ?page=p4&run=success 直达某一页（便于评审与截图）
+  const params = new URLSearchParams(location.search);
+  if (params.get('theme') === 'light') root.dataset.theme = 'light';
+  const startPage = params.get('page');
+  if (startPage && document.getElementById(startPage)) go(startPage);
+  const startRun = params.get('run');
+  if (startRun && map[startRun]) {
+    seg.querySelectorAll('.segment__item').forEach(b => {
+      b.setAttribute('aria-selected', b.dataset.run === startRun ? 'true' : 'false');
+    });
+    setRun(startRun);
+  }
+  // ?detail=1 默认展开「执行细节」，便于评审对照
+  if (params.get('detail') === '1') {
+    document.querySelectorAll('.run__steps').forEach(w => {
+      if (w.style.display === 'none') return;
+      const tg = w.querySelector('.detail-toggle');
+      const pn = w.querySelector('.detail-panel');
+      if (tg && pn) { tg.setAttribute('aria-expanded', 'true'); pn.classList.add('is-open'); }
+    });
+  }
+</script>
+</body>
+</html>

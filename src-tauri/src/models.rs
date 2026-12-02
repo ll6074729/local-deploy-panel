@@ -1,0 +1,264 @@
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Project {
+    pub id: String,
+    pub name: String,
+    pub root_path: String,
+    pub stack_type: String,
+    pub build_config: Value,
+    /// 产物备份位置：local = 本地版本库，remote = 线上目标目录
+    pub backup_location: String,
+    pub dep_strategy: String,
+    pub tool_paths: Value,
+    pub infer_result: Option<Value>,
+    pub created_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Server {
+    pub id: String,
+    pub name: String,
+    pub host: String,
+    pub port: i64,
+    pub username: String,
+    pub auth_type: String,
+    pub credential_ref: String,
+    pub host_key_fp: Option<String>,
+    pub last_test_at: Option<i64>,
+    pub last_test_ok: Option<bool>,
+    pub created_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct PostCommand {
+    pub id: String,
+    pub cmd: String,
+    pub ignore_error: bool,
+    pub timeout_sec: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Target {
+    pub id: String,
+    pub project_id: String,
+    pub server_id: String,
+    pub name: String,
+    pub remote_dir: String,
+    pub deploy_mode: String,
+    pub env_tag: String,
+    pub post_commands: Vec<PostCommand>,
+    /// 备份位置：'' = 继承项目，local = 本地版本库，remote = 线上目标目录
+    pub backup_location: String,
+    /// Per-target build overrides. Empty/absent fields inherit the project config.
+    pub build_config: Value,
+    pub current_release_id: Option<String>,
+    pub last_deploy_at: Option<i64>,
+    pub created_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Release {
+    pub id: String,
+    pub project_id: String,
+    pub target_id: String,
+    pub version: String,
+    pub artifact_path: String,
+    pub size_bytes: i64,
+    pub status: String,
+    /// 版本包存放位置：local = 本地版本库，remote = 线上目标目录
+    pub location: String,
+    pub created_at: i64,
+    pub deploy_run_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct DeployRun {
+    pub id: String,
+    pub project_id: String,
+    pub target_id: String,
+    #[serde(rename = "type")]
+    pub run_type: String,
+    pub from_release_id: Option<String>,
+    pub to_release_id: Option<String>,
+    pub release_id: Option<String>,
+    pub status: String,
+    pub current_step: Option<String>,
+    pub error_code: Option<String>,
+    pub error_message: Option<String>,
+    pub started_at: i64,
+    pub finished_at: Option<i64>,
+    pub log_path: String,
+    pub steps: Value,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Settings {
+    pub keep_releases: i64,
+    pub log_keep_days: i64,
+    pub disk_threshold_gb: i64,
+    pub release_dir: String,
+    pub auto_cleanup: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self { keep_releases: 3, log_keep_days: 30, disk_threshold_gb: 20, release_dir: String::new(), auto_cleanup: true }
+    }
+}
+
+/// Build configuration after merging project defaults with target overrides.
+#[derive(Debug, Clone, Default)]
+pub struct EffectiveBuild {
+    pub run_install: bool,
+    pub install_cmd: String,
+    pub build_cmd: String,
+    pub artifact_path: String,
+}
+
+fn non_empty_str(v: &Value, key: &str) -> Option<String> {
+    v.get(key)
+        .and_then(|x| x.as_str())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+}
+
+/// Merge project build config with optional target overrides.
+/// Target values win only when they are non-empty; install mode defaults to inherit.
+pub fn effective_build(project: &Project, target: Option<&Target>) -> EffectiveBuild {
+    let pbc = &project.build_config;
+    let empty = Value::Object(Default::default());
+    let tbc = target.map(|t| &t.build_config).unwrap_or(&empty);
+
+    let project_run_install = pbc.get("runInstall").and_then(|v| v.as_bool()).unwrap_or(true);
+    let run_install = match tbc.get("installMode").and_then(|v| v.as_str()).unwrap_or("inherit") {
+        "run" => true,
+        "skip" => false,
+        _ => project_run_install,
+    };
+
+    let pick = |key: &str| non_empty_str(tbc, key).or_else(|| non_empty_str(pbc, key)).unwrap_or_default();
+
+    EffectiveBuild {
+        run_install,
+        install_cmd: pick("installCmd"),
+        build_cmd: pick("buildCmd"),
+        artifact_path: pick("artifactPath"),
+    }
+}
+
+/// One selectable build command discovered in a project config file.
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct BuildOption {
+    pub cmd: String,
+    pub label: String,
+    pub source: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub artifact_path: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct LdpEvent {
+    pub ts: i64,
+    #[serde(rename = "type")]
+    pub event_type: String,
+    pub run_id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub step: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub status: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub log: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub level: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub progress: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub elapsed_ms: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error_code: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub release_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mode: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub from_release_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub to_release_id: Option<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    #[test]
+    fn project_deserialize_minimal() {
+        let v = json!({"name":"p","rootPath":"/tmp/p"});
+        let p: Project = serde_json::from_value(v).unwrap();
+        assert_eq!(p.name, "p");
+        assert_eq!(p.root_path, "/tmp/p");
+        assert_eq!(p.id, "");
+    }
+}
+
+#[cfg(test)]
+mod build_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn project(bc: Value) -> Project {
+        Project { id: "p1".into(), name: "p".into(), root_path: "/tmp/x".into(), stack_type: "node".into(), build_config: bc, backup_location: "local".into(), dep_strategy: "remote".into(), tool_paths: json!({}), infer_result: None, created_at: 0 }
+    }
+    fn target(bc: Value) -> Target {
+        Target { id: "t1".into(), project_id: "p1".into(), server_id: "s1".into(), name: "t".into(), remote_dir: "/app".into(), deploy_mode: "versioned".into(), env_tag: "test".into(), post_commands: vec![], backup_location: String::new(), build_config: bc, current_release_id: None, last_deploy_at: None, created_at: 0 }
+    }
+
+    #[test]
+    fn effective_build_project_only() {
+        let p = project(json!({"runInstall": false, "installCmd":"npm ci", "buildCmd":"npm run build", "artifactPath":"dist"}));
+        let e = effective_build(&p, None);
+        assert!(!e.run_install);
+        assert_eq!(e.build_cmd, "npm run build");
+        assert_eq!(e.artifact_path, "dist");
+    }
+
+    #[test]
+    fn effective_build_target_overrides() {
+        let p = project(json!({"runInstall": true, "installCmd":"pnpm install", "buildCmd":"pnpm run build", "artifactPath":"dist"}));
+        // target overrides build + artifact; inherits install
+        let t = target(json!({"buildCmd":"pnpm run build:test", "artifactPath":"dist-test"}));
+        let e = effective_build(&p, Some(&t));
+        assert_eq!(e.build_cmd, "pnpm run build:test");
+        assert_eq!(e.artifact_path, "dist-test");
+        assert_eq!(e.install_cmd, "pnpm install");
+        assert!(e.run_install);
+        // target skips install
+        let t2 = target(json!({"installMode":"skip", "installCmd":"", "buildCmd":"", "artifactPath":""}));
+        let e2 = effective_build(&p, Some(&t2));
+        assert!(!e2.run_install);
+        assert_eq!(e2.build_cmd, "pnpm run build");
+        // target forces install even if project skips
+        let p2 = project(json!({"runInstall": false, "installCmd":"npm ci", "buildCmd":"npm run build", "artifactPath":"dist"}));
+        let t3 = target(json!({"installMode":"run"}));
+        assert!(effective_build(&p2, Some(&t3)).run_install);
+    }
+
+    #[test]
+    fn effective_build_defaults_run_install_true() {
+        // legacy data without runInstall -> treated as true
+        let p = project(json!({"installCmd":"npm ci", "buildCmd":"npm run build", "artifactPath":"dist"}));
+        assert!(effective_build(&p, None).run_install);
+    }
+}
