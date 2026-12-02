@@ -299,12 +299,20 @@ async function removeRun(runId: string) {
   } catch (e:any) { saveErr.value = String(e?.message || e) }
 }
 
-async function addSubByPath() {
+const addSubOpen = ref(false)
+const addSubPathInput = ref('')
+
+function openAddSub() {
+  addSubPathInput.value = ''
+  addSubOpen.value = true
+}
+
+async function confirmAddSub() {
   if (!project.value) return
-  const rel = window.prompt('输入子目录相对路径（可包含多级，如 backend-admin/packages/web）')
-  if (!rel) return
-  const path = rel.trim().replace(/^\/+|\/+$/g, '')
-  if (!path) return
+  const rel = addSubPathInput.value.trim().replace(/^\/+|\/+$/g, '')
+  if (!rel) { saveErr.value = '请输入子目录相对路径'; return }
+  const path = rel
+  addSubOpen.value = false
   saveErr.value = ''
   try {
     const full = `${project.value.rootPath.replace(/\/+$/, '')}/${path}`
@@ -687,7 +695,7 @@ function removePostCmd(i: number) {
               <div class="row row--between">
                 <div class="infer-field__label">子项目（{{ subProjects.length }}）</div>
                 <div class="row row--gap">
-                  <button class="btn btn--ghost btn--sm" @click="addSubByPath">+ 添加</button>
+                  <button class="btn btn--ghost btn--sm" @click="openAddSub">+ 添加</button>
                   <button class="btn btn--ghost btn--sm" @click="syncSubProjects" :disabled="syncSubs">{{ syncSubs ? '扫描中…' : '重新扫描' }}</button>
                   <button v-if="selectedSub?.inferResult?.layout && selectedSub.inferResult.layout !== 'single'" class="btn btn--secondary btn--sm" @click="expandSub">展开子包</button>
                   <button v-if="selectedSub" class="btn btn--danger btn--sm" @click="removeSub(selectedSub.id)">删除</button>
@@ -948,6 +956,25 @@ function removePostCmd(i: number) {
               </tr>
             </tbody>
           </table>
+        </div>
+      </div>
+    </div>
+
+    <div v-if="addSubOpen" class="overlay" @click.self="addSubOpen=false">
+      <div class="dialog" style="max-width:520px">
+        <div class="dialog__head"><div>
+          <div class="dialog__title">添加子项目</div>
+          <div class="faint" style="font-size:var(--t-xs);margin-top:4px">输入相对项目根目录的路径（可包含多级），保存时会自动识别技术栈与构建命令。</div>
+        </div><button class="btn btn--ghost btn--sm btn--icon" @click="addSubOpen=false">✕</button></div>
+        <div class="dialog__body">
+          <label class="field"><span class="label">子目录相对路径</span>
+            <input v-model="addSubPathInput" class="input mono" placeholder="如 backend-admin/packages/web 或 love-api" @keydown.enter="confirmAddSub" />
+          </label>
+          <div class="hint" style="margin-top:var(--s-3)">示例：<span class="mono">backend-admin/packages/web-ele</span></div>
+        </div>
+        <div class="dialog__foot">
+          <button class="btn btn--ghost" @click="addSubOpen=false">取消</button>
+          <button class="btn btn--primary" @click="confirmAddSub">添加并识别</button>
         </div>
       </div>
     </div>
