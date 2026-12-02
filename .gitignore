@@ -29,5 +29,5 @@ src-tauri/gen
 *.dmg
 
 # 本地杂项
-screenshots/
 .workbuddy/
+screenshots/
