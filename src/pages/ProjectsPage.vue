@@ -31,6 +31,20 @@ const recentRoots = computed(() => {
 function targetCount(projectId: string) { return store.targets.filter(t => t.projectId === projectId).length }
 function lastRun(projectId: string) { return store.runs.find(r => r.projectId === projectId) }
 
+const deletingId = ref('')
+async function deleteProject(p: { id: string; name: string }) {
+  const n = targetCount(p.id)
+  const msg = `确定删除项目「${p.name}」？\n\n将同时删除：${n} 个目标及其全部部署记录、本地版本包、运行日志。\n服务器与凭据不受影响。\n\n此操作不可恢复！`
+  if (!confirm(msg)) return
+  if (!confirm('再次确认：真的要删除该项目吗？')) return
+  deletingId.value = p.id
+  try {
+    await api.deleteProject(p.id)
+    await store.refreshProjects(); await store.refreshTargets(); await store.refreshRuns(); await store.refreshReleases()
+    deletingId.value = ''
+  } catch (e:any) { alert(String(e?.message || e)); deletingId.value = '' }
+}
+
 async function pickDir() {
   createErr.value = ''
   try {
@@ -172,7 +186,10 @@ async function createProject() {
             <div class="proj__stat"><b>{{ targetCount(p.id) }}</b><span>目标</span></div>
             <div class="proj__stat"><b>{{ lastRun(p.id)?.status === 'SUCCESS' ? '成功' : (lastRun(p.id)?.status ?? '—') }}</b><span>最近部署</span></div>
           </div>
-          <div class="proj__go"><button class="btn btn--secondary btn--sm" @click.stop="router.push(`/projects/${p.id}`)">进入</button></div>
+          <div class="proj__go">
+            <button class="btn btn--danger btn--ghost btn--sm" :disabled="deletingId===p.id" @click.stop="deleteProject(p)">{{ deletingId===p.id ? '删除中…' : '删除' }}</button>
+            <button class="btn btn--secondary btn--sm" @click.stop="router.push(`/projects/${p.id}`)">进入</button>
+          </div>
         </div>
       </div>
     </div>

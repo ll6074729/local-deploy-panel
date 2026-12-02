@@ -452,6 +452,19 @@ async function rollbackTo(rel: Release) {
 }
 function goRun(id: string) { router.push(`/runs/${id}`) }
 
+async function deleteThisProject() {
+  if (!project.value) return
+  const n = targets.value.length
+  if (!confirm(`确定删除项目「${project.value.name}」？\n\n将同时删除：${subProjects.value.length} 个子项目、${n} 个目标及其全部部署记录、本地版本包、运行日志。\n服务器与凭据不受影响。\n\n此操作不可恢复！`)) return
+  if (!confirm('再次确认：真的要删除该项目吗？')) return
+  try {
+    await api.deleteProject(project.value.id)
+    await store.refreshProjects(); await store.refreshTargets(); await store.refreshRuns(); await store.refreshReleases()
+    toast.push('info', '项目已删除', project.value.name)
+    router.push('/projects')
+  } catch (e:any) { saveErr.value = String(e?.message || e) }
+}
+
 function addPostCmd() {
   const t = editingTarget.value
   if (!t) return
@@ -478,6 +491,7 @@ function removePostCmd(i: number) {
         <span v-if="savedOk" class="saved-ok">已保存 ✓</span>
         <button class="btn btn--secondary btn--sm" @click="showPreview">预览命令</button>
         <button class="btn btn--primary btn--sm" @click="saveCurrent" :disabled="saving">{{ saving ? '保存中…' : '保存' }}</button>
+        <button class="btn btn--danger btn--sm" @click="deleteThisProject">删除项目</button>
       </div>
     </div>
 
