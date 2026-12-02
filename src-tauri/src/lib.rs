@@ -51,6 +51,8 @@ pub fn run() {
             commands::deploy::get_run,
             commands::deploy::list_runs,
             commands::deploy::get_run_log,
+            commands::deploy::delete_run_log,
+            commands::deploy::delete_run,
             commands::settings::get_data_info,
             commands::settings::clear_all_data,
             commands::updater::check_update,

@@ -80,3 +80,26 @@ mod tests {
         assert_eq!(run.steps["precheck"]["status"], "success");
     }
 }
+
+/// 删除某次运行的部署日志文件（保留运行记录本身）。
+#[tauri::command]
+pub fn delete_run_log(state: State<'_, AppState>, run_id: String) -> Result<(), String> {
+    let path: Option<String> = {
+        let db = state.db.lock().map_err(|e| e.to_string())?;
+        db.query_row("SELECT log_path FROM deploy_run WHERE id=?1", params![run_id], |r| r.get(0))
+            .optional()
+            .map_err(|e| e.to_string())?
+    };
+    if let Some(p) = path { let _ = std::fs::remove_file(&p); }
+    Ok(())
+}
+
+/// 删除运行记录（连同日志文件）。
+#[tauri::command]
+pub fn delete_run(state: State<'_, AppState>, run_id: String) -> Result<(), String> {
+    let db = state.db.lock().map_err(|e| e.to_string())?;
+    let log_path: Option<String> = db.query_row("SELECT log_path FROM deploy_run WHERE id=?1", params![run_id], |r| r.get(0)).optional().map_err(|e| e.to_string())?;
+    if let Some(p) = log_path { let _ = std::fs::remove_file(&p); }
+    db.execute("DELETE FROM deploy_run WHERE id=?1", params![run_id]).map_err(|e| e.to_string())?;
+    Ok(())
+}

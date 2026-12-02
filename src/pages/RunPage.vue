@@ -2,10 +2,11 @@
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAppStore } from '../stores/app'
+import { useToastStore } from '../stores/toast'
 import { api } from '../lib/api'
 import type { DeployRun, LdpEvent, StepKey, StepStatus } from '../types'
 
-const route = useRoute(); const router = useRouter(); const store = useAppStore()
+const route = useRoute(); const router = useRouter(); const store = useAppStore(); const toast = useToastStore()
 const runId = computed(() => route.params.id as string)
 const run = ref<DeployRun | null>(null)
 const logs = ref<LdpEvent[]>([])
@@ -64,6 +65,12 @@ async function load() {
   } catch(e:any) { actionErr.value = String(e?.message||e) }
 }
 async function abort() { if (!run.value) return; actionErr.value=''; try { await api.abortDeploy(run.value.id) } catch(e:any){ actionErr.value = String(e?.message||e) } }
+async function removeRunLog(runId: string) {
+  if (!confirm('删除该次运行的部署日志？运行记录会保留。')) return
+  actionErr.value = ''
+  try { await api.deleteRunLog(runId); logs.value = []; toast.push('info', '日志已删除') }
+  catch(e:any){ actionErr.value = String(e?.message||e) }
+}
 
 function logKey(e: LdpEvent) { return `${e.ts}|${e.log || e.message || ''}` }
 
@@ -125,6 +132,7 @@ watch(runId, async () => { logs.value = []; await load(); await preloadLogs() })
       </div>
       <div class="row row--gap">
         <button v-if="!['SUCCESS','FAILED','ABORTED'].includes(run.status)" class="btn btn--secondary btn--sm" @click="abort">中止</button>
+        <button v-if="run.logPath" class="btn btn--ghost btn--sm" @click="removeRunLog(run.id)">删除日志</button>
       </div>
     </div>
 

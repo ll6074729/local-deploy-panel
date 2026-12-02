@@ -45,6 +45,8 @@ export const api = {
   getRun: (runId: string) => call<DeployRun | null>('get_run', { runId }),
   listRuns: (limit?: number) => call<DeployRun[]>('list_runs', { limit: limit ?? 50 }),
   getRunLog: (runId: string) => call<LdpEvent[]>('get_run_log', { runId }),
+  deleteRunLog: (runId: string) => call<void>('delete_run_log', { runId }),
+  deleteRun: (runId: string) => call<void>('delete_run', { runId }),
 
   getSettings: () => call<Settings>('get_settings'),
   saveSettings: (settings: Settings) => call<Settings>('save_settings', { settings }),

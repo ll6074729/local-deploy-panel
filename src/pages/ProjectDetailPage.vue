@@ -82,6 +82,10 @@ async function load() {
       selectedSubId.value = subProjects.value[0]?.id || ''
     }
     await loadBuildOptions()
+    // 有未配置的子项目时，自动进入配置向导（跳过过的不会再弹）
+    if (project.value && hasSubs.value && subProjects.value.some(s => !isSubConfigured(s))) {
+      await openWizard()
+    }
   } catch(e:any) { loadErr.value = String(e?.message || e) }
 }
 
@@ -131,6 +135,152 @@ async function syncSubProjects() {
   finally { syncSubs.value = false }
 }
 
+// ---- 子项目配置向导：逐个完善未配置的子项目 ----
+const wizardOpen = ref(false)
+const wizardIndex = ref(0)
+const wizardSaving = ref(false)
+const wizardSub = computed(() => subProjects.value[wizardIndex.value] || null)
+const wizardBuildOptions = ref<BuildOption[]>([])
+const wizardFullPath = computed(() => {
+  const base = (project.value?.rootPath || '').replace(/\/+$/, '')
+  return wizardSub.value ? `${base}/${wizardSub.value.path}` : base
+})
+
+function isSubConfigured(s: SubProject) {
+  const bc: any = s.buildConfig || {}
+  return !!bc.configured
+}
+async function openWizard() {
+  // 从第一个未配置的开始；全部已配置则直接关闭
+  const first = subProjects.value.findIndex(s => !isSubConfigured(s))
+  if (first < 0) { wizardOpen.value = false; return }
+  wizardIndex.value = first
+  wizardOpen.value = true
+  wizardSaving.value = false
+  try { wizardBuildOptions.value = await api.listBuildCommands(wizardFullPath.value) } catch { wizardBuildOptions.value = [] }
+}
+
+function wizardPickBuild(cmd: string) {
+  const s = wizardSub.value
+  if (!s || !cmd) return
+  s.buildConfig.buildCmd = cmd
+  const opt = wizardBuildOptions.value.find(o => o.cmd === cmd)
+  if (opt?.artifactPath && !s.buildConfig.artifactPath?.trim()) {
+    s.buildConfig.artifactPath = opt.artifactPath
+  }
+}
+
+async function wizardSave(advance: boolean) {
+  const s = wizardSub.value
+  if (!s || !project.value) return
+  if (!s.buildConfig.buildCmd?.trim() && !s.buildConfig.artifactPath?.trim()) {
+    saveErr.value = '构建命令与产物路径至少要填一个，或选择「跳过」'
+    return
+  }
+  wizardSaving.value = true
+  saveErr.value = ''
+  try {
+    ;(s.buildConfig as any).configured = true
+    if (!s.buildConfig.runInstall) s.buildConfig.runInstall = true
+    await api.saveSubProject(s)
+    toast.push('success', '子项目配置已保存', s.name)
+    if (advance) {
+      const next = subProjects.value.findIndex((x, i) => i > wizardIndex.value && !isSubConfigured(x))
+      if (next >= 0) {
+        wizardIndex.value = next
+        try { wizardBuildOptions.value = await api.listBuildCommands(wizardFullPath.value) } catch { wizardBuildOptions.value = [] }
+      } else {
+        wizardOpen.value = false
+        toast.push('success', '全部子项目配置完成')
+      }
+    } else {
+      wizardOpen.value = false
+    }
+  } catch (e:any) { saveErr.value = String(e?.message || e) }
+  finally { wizardSaving.value = false }
+}
+
+async function wizardSkip() {
+  const s = wizardSub.value
+  if (!s) { wizardOpen.value = false; return }
+  ;(s.buildConfig as any).configured = true
+  try { await api.saveSubProject(s) } catch (e:any) { saveErr.value = String(e?.message || e) }
+  toast.push('info', '已跳过', s.name)
+  const next = subProjects.value.findIndex((x, i) => i > wizardIndex.value && !isSubConfigured(x))
+  if (next >= 0) {
+    wizardIndex.value = next
+    try { wizardBuildOptions.value = await api.listBuildCommands(wizardFullPath.value) } catch { wizardBuildOptions.value = [] }
+  } else {
+    wizardOpen.value = false
+    toast.push('success', '子项目配置完成', '未配置的以后可随时在详情页补')
+  }
+}
+
+// ---- 一键部署：弹窗选择要部署的目标 ----
+const bulkOpen = ref(false)
+const bulkSelected = ref<string[]>([])
+const bulkBusy = ref(false)
+const bulkRows = computed(() => [...targets.value].sort((a, b) => (a.subProjectId || '').localeCompare(b.subProjectId || '')))
+function bulkSubName(tid: string) {
+  const t = targets.value.find(x => x.id === tid)
+  return t ? (subProjects.value.find(s => s.id === t.subProjectId)?.name || '—') : ''
+}
+function toggleBulk(tid: string) {
+  bulkSelected.value = bulkSelected.value.includes(tid)
+    ? bulkSelected.value.filter(x => x !== tid)
+    : [...bulkSelected.value, tid]
+}
+function toggleAllBulk() {
+  bulkSelected.value = bulkSelected.value.length === bulkRows.value.length ? [] : bulkRows.value.map(t => t.id)
+}
+function openBulkDeploy() {
+  bulkSelected.value = bulkRows.value.map(t => t.id)
+  bulkOpen.value = true
+}
+async function runBulkDeploy() {
+  if (!project.value || !bulkSelected.value.length) return
+  const prodNames = bulkSelected.value
+    .map(id => targets.value.find(t => t.id === id))
+    .filter((t): t is Target => !!t && t.envTag === 'prod')
+    .map(t => t.name)
+  let msg = `将依次发起 ${bulkSelected.value.length} 个部署任务（并行执行、各自弹结果提示）。`
+  if (prodNames.length) msg += `\n\n其中【生产环境】：${prodNames.join('、')}，请确认。`
+  if (!confirm(msg + '\n\n确认开始？')) return
+  bulkBusy.value = true
+  saveErr.value = ''
+  try {
+    let firstRunId = ''
+    for (const tid of bulkSelected.value) {
+      const run = await api.startDeploy(project.value.id, tid)
+      if (!firstRunId) firstRunId = run.id
+    }
+    await store.refreshRuns()
+    bulkOpen.value = false
+    toast.push('success', `已发起 ${bulkSelected.value.length} 个部署`, '结果会逐个弹提示')
+    if (firstRunId) router.push(`/runs/${firstRunId}`)
+  } catch (e:any) { saveErr.value = String(e?.message || e) }
+  finally { bulkBusy.value = false }
+}
+
+// ---- 删除运行日志 / 运行记录 ----
+async function removeRunLog(runId: string) {
+  if (!confirm('删除该次运行的部署日志？运行记录会保留。')) return
+  try {
+    await api.deleteRunLog(runId)
+    toast.push('info', '日志已删除')
+  } catch (e:any) { saveErr.value = String(e?.message || e) }
+}
+async function removeRun(runId: string) {
+  if (!confirm('删除该运行记录（含日志文件）？')) return
+  if (!confirm('再次确认：真的要删除该运行记录吗？')) return
+  try {
+    await api.deleteRun(runId)
+    recordsRuns.value = recordsRuns.value.filter(r => r.id !== runId)
+    await store.refreshRuns()
+    toast.push('info', '运行记录已删除')
+  } catch (e:any) { saveErr.value = String(e?.message || e) }
+}
+
 async function addSubByPath() {
   if (!project.value) return
   const rel = window.prompt('输入子目录相对路径（可包含多级，如 backend-admin/packages/web）')
@@ -158,6 +308,7 @@ async function addSubByPath() {
 
 async function removeSub(id: string) {
   if (!confirm('删除该子项目？将同时删除它名下的目标、版本包与运行记录（服务器不受影响）。')) return
+  if (!confirm('再次确认：真的要删除该子项目吗？此操作不可恢复。')) return
   try {
     await api.deleteSubProject(id)
     if (selectedSubId.value === id) selectedSubId.value = ''
@@ -345,8 +496,9 @@ async function saveTarget() {
 }
 
 async function removeTarget(tid: string) {
-  if (!confirm('删除该目标？这不会删除服务器或版本文件。')) return
-  try { await api.deleteTarget(tid); await load(); await store.refreshTargets() }
+  if (!confirm('删除该目标？将同时删除它的部署记录、本地版本包与运行日志（服务器不受影响）。')) return
+  if (!confirm('再次确认：真的要删除该目标吗？此操作不可恢复。')) return
+  try { await api.deleteTarget(tid); await load(); await store.refreshTargets(); await store.refreshRuns(); await store.refreshReleases() }
   catch (e:any) { saveErr.value = String(e?.message || e) }
 }
 
@@ -490,6 +642,7 @@ function removePostCmd(i: number) {
       <div class="row row--gap">
         <span v-if="savedOk" class="saved-ok">已保存 ✓</span>
         <button class="btn btn--secondary btn--sm" @click="showPreview">预览命令</button>
+        <button v-if="targetsInView.length" class="btn btn--accent btn--sm" @click="openBulkDeploy">⚡ 一键部署</button>
         <button class="btn btn--primary btn--sm" @click="saveCurrent" :disabled="saving">{{ saving ? '保存中…' : '保存' }}</button>
         <button class="btn btn--danger btn--sm" @click="deleteThisProject">删除项目</button>
       </div>
@@ -745,7 +898,11 @@ function removePostCmd(i: number) {
                 <td><span class="badge" :class="runStatus(r.status).c">{{ runStatus(r.status).t }}</span></td>
                 <td class="mono" style="font-size:var(--t-sm)">{{ store.releaseById[r.toReleaseId || r.releaseId || '']?.version || '-' }}</td>
                 <td style="max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" :title="r.errorMessage || ''">{{ r.errorMessage || (r.steps?.done?.status==='success' ? '部署完成' : '-') }}</td>
-                <td class="col-r"><button class="btn btn--ghost btn--sm" @click="goRun(r.id)">查看</button></td>              </tr>
+                <td class="col-r" style="white-space:nowrap">
+                  <button class="btn btn--ghost btn--sm" @click="goRun(r.id)">查看</button>
+                  <button class="btn btn--ghost btn--sm" @click="removeRunLog(r.id)">删日志</button>
+                  <button class="btn btn--ghost btn--sm" @click="removeRun(r.id)">删记录</button>
+                </td>              </tr>
             </tbody>
           </table>
 
@@ -772,6 +929,66 @@ function removePostCmd(i: number) {
               </tr>
             </tbody>
           </table>
+        </div>
+      </div>
+    </div>
+
+    <div v-if="wizardOpen && wizardSub" class="overlay" @click.self="wizardOpen=false">
+      <div class="dialog" style="max-width:600px">
+        <div class="dialog__head"><div>
+          <div class="dialog__title">配置子项目 {{ wizardIndex + 1 }}/{{ subProjects.length }} · {{ wizardSub.name }} <span class="stack" :class="`stack--${wizardSub.stackType}`">{{ wizardSub.stackType }}</span></div>
+          <div class="faint" style="font-size:var(--t-xs);margin-top:4px"><span class="mono">{{ wizardFullPath }}</span></div>
+        </div><button class="btn btn--ghost btn--sm btn--icon" @click="wizardOpen=false">✕</button></div>
+        <div class="dialog__body">
+          <div v-if="saveErr" class="notice notice--danger" style="margin-bottom:var(--s-4)"><span class="notice__icon">!</span><div>{{ saveErr }}</div></div>
+          <label class="field"><span class="label">安装命令（本地依赖已装好可留空）</span>
+            <input v-model="wizardSub.buildConfig.installCmd" class="input mono" placeholder="如 pnpm install --frozen-lockfile" />
+          </label>
+          <label class="field" style="margin-top:var(--s-4)"><span class="label">构建命令</span>
+            <select class="select" :value="wizardSub.buildConfig.buildCmd || ''" @change="wizardPickBuild(($event.target as HTMLSelectElement).value)">
+              <option value="">手动填写 / 从配置选择…</option>
+              <option v-for="o in wizardBuildOptions" :key="o.cmd" :value="o.cmd">{{ o.label }}（{{ o.source }}）</option>
+              <option v-if="wizardSub.buildConfig.buildCmd && !wizardBuildOptions.some(o => o.cmd === wizardSub!.buildConfig.buildCmd)" :value="wizardSub.buildConfig.buildCmd">自定义 / 已失效：{{ wizardSub.buildConfig.buildCmd }}</option>
+            </select>
+            <input v-model="wizardSub.buildConfig.buildCmd" class="input mono" style="margin-top:var(--s-2)" placeholder="如 pnpm run build" />
+          </label>
+          <label class="field" style="margin-top:var(--s-4)"><span class="label">产物路径</span>
+            <input v-model="wizardSub.buildConfig.artifactPath" class="input mono" placeholder="dist / build / target..." />
+          </label>
+          <div class="hint" style="margin-top:var(--s-3)">配置会在保存后记住；后续可随时在详情页修改。</div>
+        </div>
+        <div class="dialog__foot">
+          <button class="btn btn--ghost" @click="wizardSkip">跳过此子项目</button>
+          <span class="grow"></span>
+          <button class="btn btn--secondary" @click="wizardSave(false)" :disabled="wizardSaving">{{ wizardSaving ? '保存中…' : '仅保存' }}</button>
+          <button class="btn btn--primary" @click="wizardSave(true)" :disabled="wizardSaving">{{ wizardSaving ? '保存中…' : '保存并配置下一个' }}</button>
+        </div>
+      </div>
+    </div>
+
+    <div v-if="bulkOpen" class="overlay" @click.self="bulkOpen=false">
+      <div class="dialog" style="max-width:640px;display:flex;flex-direction:column;max-height:80vh">
+        <div class="dialog__head"><div>
+          <div class="dialog__title">⚡ 一键部署</div>
+          <div class="faint" style="font-size:var(--t-xs);margin-top:4px">勾选要部署的目标，多个任务并行执行、结果逐个弹提示。</div>
+        </div><button class="btn btn--ghost btn--sm btn--icon" @click="bulkOpen=false">✕</button></div>
+        <div class="dialog__body" style="overflow:auto">
+          <div class="row row--between" style="margin-bottom:var(--s-2)">
+            <span class="label">已选 {{ bulkSelected.length }} / {{ bulkRows.length }}</span>
+            <button class="btn btn--ghost btn--sm" @click="toggleAllBulk">{{ bulkSelected.length === bulkRows.length ? '全不选' : '全选' }}</button>
+          </div>
+          <div v-for="t in bulkRows" :key="t.id" class="target" style="cursor:pointer" @click="toggleBulk(t.id)">
+            <label class="check" @click.stop><input type="checkbox" :checked="bulkSelected.includes(t.id)" @change="toggleBulk(t.id)"><span class="check__box"></span></label>
+            <div class="target__main">
+              <div class="target__name">{{ bulkSubName(t.id) }} <span class="faint">/</span> {{ t.name }} <span class="badge" :class="envBadge(t.envTag)">{{ envLabel(t.envTag) }}</span></div>
+              <div class="target__addr">{{ serverName(t.serverId) }} · <span class="mono">{{ t.remoteDir }}</span></div>
+            </div>
+          </div>
+          <div v-if="!bulkRows.length" class="empty" style="padding:var(--s-6)"><div class="empty__title">还没有可部署的目标</div><div class="empty__desc">先为子项目添加部署目标。</div></div>
+        </div>
+        <div class="dialog__foot">
+          <button class="btn btn--ghost" @click="bulkOpen=false">取消</button>
+          <button class="btn btn--primary grow" :disabled="bulkBusy || !bulkSelected.length" @click="runBulkDeploy">{{ bulkBusy ? '发起中…' : `开始部署（${bulkSelected.length}）` }}</button>
         </div>
       </div>
     </div>
