@@ -23,6 +23,7 @@ export const api = {
   saveSubProject: (sub: Partial<SubProject>) => call<SubProject>('save_sub_project', { sub }),
   deleteSubProject: (id: string) => call<void>('delete_sub_project', { id }),
   syncSubProjects: (projectId: string) => call<SubProject[]>('sync_sub_projects', { projectId }),
+  expandSubProject: (id: string) => call<SubProject[]>('expand_sub_project', { id }),
   listBuildCommands: (rootPath: string) => call<BuildOption[]>('list_build_commands', { rootPath }),
 
   listServers: () => call<Server[]>('list_servers'),

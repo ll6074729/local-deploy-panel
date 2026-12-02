@@ -121,6 +121,7 @@ const candidates = computed(() => infer.value?.candidates || [])
 const syncSubs = ref(false)
 async function syncSubProjects() {
   if (!project.value) return
+  if (!confirm('重新扫描会把子项目列表与磁盘实际状态对齐：第一层项目会登记/更新，已不存在的子项目会被移除（含其目标与记录）。继续？')) return
   syncSubs.value = true
   saveErr.value = ''
   try {
@@ -214,6 +215,23 @@ async function wizardSkip() {
     wizardOpen.value = false
     toast.push('success', '子项目配置完成', '未配置的以后可随时在详情页补')
   }
+}
+
+// 展开工作区子项目为其内部子包
+async function expandSub() {
+  const sub = selectedSub.value
+  if (!project.value || !sub) return
+  const n = targets.value.filter(t => t.subProjectId === sub.id).length
+  let msg = `将把「${sub.name}」展开为其内部子包（第一层），并删除它自身的配置项。`
+  if (n) msg += `\n\n注意：它名下已有 ${n} 个目标会被一并删除。`
+  if (!confirm(msg + '\n\n继续？')) return
+  saveErr.value = ''
+  try {
+    subProjects.value = await api.expandSubProject(sub.id)
+    selectedSubId.value = subProjects.value[0]?.id || ''
+    await store.refreshTargets(); await store.refreshRuns(); await store.refreshReleases()
+    toast.push('success', '已展开子包', `共 ${subProjects.value.length} 个子项目`)
+  } catch (e:any) { saveErr.value = String(e?.message || e) }
 }
 
 // ---- 一键部署：弹窗选择要部署的目标 ----
@@ -671,6 +689,7 @@ function removePostCmd(i: number) {
                 <div class="row row--gap">
                   <button class="btn btn--ghost btn--sm" @click="addSubByPath">+ 添加</button>
                   <button class="btn btn--ghost btn--sm" @click="syncSubProjects" :disabled="syncSubs">{{ syncSubs ? '扫描中…' : '重新扫描' }}</button>
+                  <button v-if="selectedSub?.inferResult?.layout && selectedSub.inferResult.layout !== 'single'" class="btn btn--secondary btn--sm" @click="expandSub">展开子包</button>
                   <button v-if="selectedSub" class="btn btn--danger btn--sm" @click="removeSub(selectedSub.id)">删除</button>
                 </div>
               </div>

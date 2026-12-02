@@ -100,6 +100,9 @@ pub fn sync_sub_projects(state: State<'_, AppState>, project_id: String) -> Resu
         db.query_row("SELECT root_path FROM project WHERE id=?1", params![project_id], |r| r.get(0)).map_err(|e| e.to_string())?
     };
     let collected = collect_sub_candidates(&root_path);
+    let collected_paths: Vec<String> = collected.iter()
+        .map(|c| c["path"].as_str().unwrap_or("").to_string())
+        .collect();
 
     let mut saved = Vec::new();
     for c in collected.iter() {
@@ -119,6 +122,24 @@ pub fn sync_sub_projects(state: State<'_, AppState>, project_id: String) -> Resu
         let s: SubProject = serde_json::from_value(sub).map_err(|e| e.to_string())?;
         saved.push(save_sub_project_inner(&state, s)?);
     }
+    // 与磁盘对齐：移除已不在候选列表中的子项目（其名下目标/记录/版本包级联删除）
+    {
+        let db = state.db.lock().map_err(|e| e.to_string())?;
+        let existing: Vec<(String, String)> = {
+            let mut stmt = db.prepare("SELECT id, path FROM sub_project WHERE project_id=?1").map_err(|e| e.to_string())?;
+            let rows = stmt.query_map(params![project_id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))).map_err(|e| e.to_string())?.flatten().collect();
+            drop(stmt);
+            rows
+        };
+        for (id, path) in existing {
+            if !collected_paths.contains(&path) {
+                let _ = db.execute("DELETE FROM deploy_run WHERE target_id IN (SELECT id FROM target WHERE sub_project_id=?1)", params![id]);
+                let _ = db.execute("DELETE FROM release WHERE target_id IN (SELECT id FROM target WHERE sub_project_id=?1)", params![id]);
+                let _ = db.execute("DELETE FROM target WHERE sub_project_id=?1", params![id]);
+                let _ = db.execute("DELETE FROM sub_project WHERE id=?1", params![id]);
+            }
+        }
+    }
     // 单项目布局：清空子项目
     if collected.is_empty() {
         let db = state.db.lock().map_err(|e| e.to_string())?;
@@ -135,52 +156,99 @@ fn save_sub_project_inner(state: &State<'_, AppState>, s: SubProject) -> Result<
     save_sub_project(state.clone(), v)
 }
 
-/// 递归收集子项目候选：候选本身是 monorepo/multi 时继续展开其内部子包，
-/// 同时把 monorepo 根自身也作为一个候选（可用根命令构建）。
+/// 收集子项目候选：仅项目根目录的第一层（与新建项目时看到的候选一致）。
+/// 候选本身是 monorepo/multi 时，只登记其自身（可用根命令构建），是否展开由用户手动决定。
 fn collect_sub_candidates(root: &str) -> Vec<Value> {
     let mut out: Vec<Value> = Vec::new();
-    let mut visited: Vec<String> = Vec::new();
-    walk_candidates(root, "", 0, &mut out, &mut visited);
+    let Ok(inf) = infer::infer_project(root) else { return out };
+    let candidates = inf.get("candidates").and_then(|v| v.as_array().cloned()).unwrap_or_default();
+    for c in candidates {
+        let rel = c["path"].as_str().unwrap_or("").to_string();
+        if rel.is_empty() { continue; }
+        // 每个候选用自己的完整推断结果生成配置
+        let dir = format!("{root}/{}", rel.trim_matches('/'));
+        if let Ok(child_inf) = infer::infer_project(&dir) {
+            if let Some(mut cj) = candidate_with_infer(root, &rel, &child_inf) {
+                // 标记该候选自身是否为工作区（monorepo/multi），供 UI 提供「展开子包」
+                let layout = child_inf.get("layout").and_then(|v| v.as_str()).unwrap_or("single").to_string();
+                cj["isWorkspace"] = json!(layout != "single");
+                out.push(cj);
+            }
+        } else if let Some(cj) = candidate_with_infer(root, &rel, &inf) {
+            out.push(cj);
+        }
+    }
     out.sort_by(|a, b| a["path"].as_str().unwrap_or("").cmp(b["path"].as_str().unwrap_or("")));
     out
 }
 
-fn walk_candidates(root: &str, prefix: &str, depth: usize, out: &mut Vec<Value>, visited: &mut Vec<String>) {
-    if depth > 2 { return; }
-    let dir = if prefix.is_empty() { root.to_string() } else { format!("{root}/{}", prefix.trim_matches('/')) };
-    if visited.contains(&dir) { return; }
-    visited.push(dir.clone());
-    let Ok(inf) = infer::infer_project(&dir) else { return };
-    let layout = inf.get("layout").and_then(|v| v.as_str()).unwrap_or("single").to_string();
-    let candidates = inf.get("candidates").and_then(|v| v.as_array().cloned()).unwrap_or_default();
+/// 展开一个 monorepo 子项目：用其内部子包（第一层）替换它自己。
+#[tauri::command]
+pub fn expand_sub_project(state: State<'_, AppState>, id: String) -> Result<Vec<SubProject>, String> {
+    let (project_id, path): (String, String) = {
+        let db = state.db.lock().map_err(|e| e.to_string())?;
+        db.query_row("SELECT project_id,path FROM sub_project WHERE id=?1", params![id], |r| Ok((r.get(0)?, r.get(1)?)))
+            .optional().map_err(|e| e.to_string())?
+            .ok_or_else(|| "子项目不存在".to_string())?
+    };
+    let full = {
+        let db = state.db.lock().map_err(|e| e.to_string())?;
+        let root: String = db.query_row("SELECT root_path FROM project WHERE id=?1", params![project_id], |r| r.get(0)).map_err(|e| e.to_string())?;
+        format!("{root}/{}", path.trim_matches('/'))
+    };
+    let children = collect_sub_candidates(&full);
+    if children.is_empty() { return Err("该子项目没有可展开的子包".into()); }
 
-    let is_root_deployable = !dir_is_empty_project_root(&inf);
-    if layout != "single" {
-        // monorepo 根自身也作为可部署子项目（可用根命令构建）
-        if is_root_deployable {
-            if let Some(c) = candidate_with_infer(root, prefix, &inf) { out.push(c); }
-        }
-        for c in candidates {
-            let rel = c["path"].as_str().unwrap_or("").to_string();
-            if rel.is_empty() { continue; }
-            let next_prefix = if prefix.is_empty() { rel.clone() } else { format!("{}/{}", prefix.trim_matches('/'), rel) };
-            walk_candidates(root, &next_prefix, depth + 1, out, visited);
-        }
-    } else {
-        // single：只有当前目录确实是个项目时才算候选（prefix 为空表示项目根，跳过）
-        if !prefix.is_empty() {
-            if let Some(c) = candidate_with_infer(root, prefix, &inf) { out.push(c); }
-        }
+    // 该子项目名下的目标先级联清理（提示由前端确认）
+    {
+        let db = state.db.lock().map_err(|e| e.to_string())?;
+        let files: Vec<String> = {
+            let mut stmt = db.prepare("SELECT artifact_path FROM release WHERE target_id IN (SELECT id FROM target WHERE sub_project_id=?1)").map_err(|e| e.to_string())?;
+            let f = stmt.query_map(params![id], |r| r.get::<_, String>(0)).map_err(|e| e.to_string())?.flatten().collect();
+            drop(stmt);
+            f
+        };
+        for f in files { let _ = std::fs::remove_file(&f); }
+        let logs: Vec<String> = {
+            let mut stmt = db.prepare("SELECT log_path FROM deploy_run WHERE target_id IN (SELECT id FROM target WHERE sub_project_id=?1)").map_err(|e| e.to_string())?;
+            let f = stmt.query_map(params![id], |r| r.get::<_, String>(0)).map_err(|e| e.to_string())?.flatten().collect();
+            drop(stmt);
+            f
+        };
+        for f in logs { let _ = std::fs::remove_file(&f); }
+        let _ = db.execute("DELETE FROM deploy_run WHERE target_id IN (SELECT id FROM target WHERE sub_project_id=?1)", params![id]);
+        let _ = db.execute("DELETE FROM release WHERE target_id IN (SELECT id FROM target WHERE sub_project_id=?1)", params![id]);
+        let _ = db.execute("DELETE FROM target WHERE sub_project_id=?1", params![id]);
+        let _ = db.execute("DELETE FROM sub_project WHERE id=?1", params![id]);
     }
+
+    // 登记子包
+    for c in children.iter() {
+        let rel_child = c["path"].as_str().unwrap_or("").to_string();
+        if rel_child.is_empty() { continue; }
+        let sub = json!({
+            "projectId": project_id,
+            "path": format!("{}/{}", path.trim_matches('/'), rel_child.trim_matches('/')),
+            "name": c["name"],
+            "stackType": c["stack"],
+            "buildConfig": {
+                "installCmd": c["installCmd"],
+                "buildCmd": c["buildCmd"],
+                "artifactPath": c["artifactPath"],
+                "packageManager": c["packageManager"],
+            },
+            "inferResult": c["infer"],
+        });
+        let s: SubProject = serde_json::from_value(sub).map_err(|e| e.to_string())?;
+        save_sub_project_inner(&state, s)?;
+    }
+
+    let db = state.db.lock().map_err(|e| e.to_string())?;
+    let mut stmt = db.prepare(&format!("SELECT {SUB_COLS} FROM sub_project WHERE project_id=?1 ORDER BY path")).map_err(|e| e.to_string())?;
+    let rows = stmt.query_map(params![project_id], row_to_target_mapper()).map_err(|e| e.to_string())?;
+    Ok(rows.flatten().collect())
 }
 
-fn dir_is_empty_project_root(inf: &Value) -> bool {
-    let stack = inf.get("stack").and_then(|v| v.as_str()).unwrap_or("unknown");
-    let conf = inf.get("confidence").and_then(|v| v.as_str()).unwrap_or("low");
-    stack == "unknown" && conf == "low"
-}
-
-/// 为指定相对路径生成候选 JSON（含该目录自己的推断配置）
 fn candidate_with_infer(root: &str, prefix: &str, inf: &Value) -> Option<Value> {
     if prefix.is_empty() { return None; }
     let dir = format!("{root}/{}", prefix.trim_matches('/'));
@@ -234,19 +302,15 @@ mod tests {
 
         let subs = collect_sub_candidates(dir.to_str().unwrap());
         let paths: Vec<String> = subs.iter().map(|s| s["path"].as_str().unwrap_or("").to_string()).collect();
-        // 单项目 3 个 + monorepo 根 1 个 + 其子包 2 个（web-ele + lint-configs）
+        // 只识别第一层的 4 个项目（与新建项目时的候选一致），不递归展开内部插件包
+        assert_eq!(paths.len(), 4, "{paths:?}");
         assert!(paths.contains(&"backend-admin-api".to_string()), "{paths:?}");
         assert!(paths.contains(&"backend-xcx-api".to_string()), "{paths:?}");
         assert!(paths.contains(&"love-xcx".to_string()), "{paths:?}");
         assert!(paths.contains(&"backend-admin".to_string()), "{paths:?}");
-        assert!(paths.contains(&"backend-admin/packages/web-ele".to_string()), "{paths:?}");
-        assert!(paths.contains(&"backend-admin/internal/lint-configs".to_string()), "{paths:?}");
-        // vue 子包推断正确
-        let web = subs.iter().find(|s| s["path"] == "backend-admin/packages/web-ele").unwrap();
-        assert_eq!(web["stack"], "vue");
-        assert_eq!(web["artifactPath"], "dist");
-        // monorepo 根可部署（有 build 脚本）
+        // monorepo 根可部署（有 build 脚本），且被标记为工作区，供 UI 手动展开
         let root = subs.iter().find(|s| s["path"] == "backend-admin").unwrap();
         assert_eq!(root["buildCmd"], "pnpm run build");
+        assert_eq!(root["isWorkspace"], true);
     }
 }
