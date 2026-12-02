@@ -42,8 +42,9 @@ keyring = { version = "3", features = ["windows-native"] }
 keyring = { version = "3", features = ["sync-secret-service"] }
 
 [profile.release]
-codegen-units = 1
-lto = true
+# thin LTO + 多 codegen units：比全量 LTO 快很多，体积略大（对桌面应用可接受）
+codegen-units = 4
+lto = "thin"
 opt-level = 3
 panic = "abort"
 strip = true

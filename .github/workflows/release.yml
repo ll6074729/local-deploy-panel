@@ -10,6 +10,11 @@ on:
 permissions:
   contents: write
 
+# 同一个 tag 重复推送时，自动取消还在跑的旧构建
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   # ---------- macOS (Apple Silicon) ----------
   build-macos:
@@ -38,9 +43,10 @@ jobs:
       - name: Install frontend dependencies
         run: pnpm install --no-frozen-lockfile
 
+      # --release 与后面的 tauri build 共享 release 编译缓存，避免依赖编译两遍
       - name: Run unit tests
         working-directory: src-tauri
-        run: cargo test --target aarch64-apple-darwin
+        run: cargo test --release --target aarch64-apple-darwin
 
       - name: Build Tauri app (aarch64)
         run: pnpm tauri build --target aarch64-apple-darwin --bundles app,dmg
@@ -79,7 +85,7 @@ jobs:
 
       - name: Run unit tests
         working-directory: src-tauri
-        run: cargo test
+        run: cargo test --release
 
       - name: Build Tauri app (x64 NSIS)
         run: pnpm tauri build --bundles nsis
