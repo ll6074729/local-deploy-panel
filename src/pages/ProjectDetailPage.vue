@@ -1,13 +1,14 @@
 <script setup lang="ts">
-import { fmtBytes, fmtTime, envTagMeta, joinRel } from '@/lib/format'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { envTagMeta, joinRel } from '@/lib/format'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Input } from '@/components/ui/input'
 import { Checkbox } from '@/components/ui/checkbox'
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import BuildConfigFields from '@/components/BuildConfigFields.vue'
+import RecordsDialog from '@/components/RecordsDialog.vue'
+import SubProjectWizard from '@/components/SubProjectWizard.vue'
+import BulkDeployDialog from '@/components/BulkDeployDialog.vue'
 import { Button } from '@/components/ui/button'
 import { ref, computed, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -223,50 +224,37 @@ async function expandSub() {
 
 // ---- 一键部署：弹窗选择要部署的目标 ----
 const bulkOpen = ref(false)
-const bulkSelected = ref<string[]>([])
 const bulkBusy = ref(false)
-const bulkRows = computed(() => [...targets.value].sort((a, b) => (a.subProjectId || '').localeCompare(b.subProjectId || '')))
-function bulkSubName(tid: string) {
-  const t = targets.value.find(x => x.id === tid)
-  return t ? (subProjects.value.find(s => s.id === t.subProjectId)?.name || '—') : ''
-}
-function toggleBulk(tid: string) {
-  bulkSelected.value = bulkSelected.value.includes(tid)
-    ? bulkSelected.value.filter(x => x !== tid)
-    : [...bulkSelected.value, tid]
-}
-function toggleAllBulk() {
-  bulkSelected.value = bulkSelected.value.length === bulkRows.value.length ? [] : bulkRows.value.map(t => t.id)
-}
 function openBulkDeploy() {
-  bulkSelected.value = bulkRows.value.map(t => t.id)
   bulkOpen.value = true
 }
-async function runBulkDeploy() {
-  if (!project.value || !bulkSelected.value.length) return
-  const prodNames = bulkSelected.value
+async function runBulkDeploy(ids: string[]) {
+  if (!project.value || !ids.length) return
+  const prodNames = ids
     .map(id => targets.value.find(t => t.id === id))
     .filter((t): t is Target => !!t && t.envTag === 'prod')
     .map(t => t.name)
-  let msg = `将依次发起 ${bulkSelected.value.length} 个部署任务（并行执行、各自弹结果提示）。`
+  let msg = `将依次发起 ${ids.length} 个部署任务（并行执行、各自弹结果提示）。`
   if (prodNames.length) msg += `\n\n其中【生产环境】：${prodNames.join('、')}，请确认。`
   if (!await ask.ask({ title: '开始一键部署？', message: msg, danger: prodNames.length > 0, confirmText: '开始部署' })) return
   bulkBusy.value = true
   saveErr.value = ''
   try {
     let firstRunId = ''
-    for (const tid of bulkSelected.value) {
+    for (const tid of ids) {
       const run = await api.startDeploy(project.value.id, tid)
       if (!firstRunId) firstRunId = run.id
     }
     await store.refreshRuns()
     bulkOpen.value = false
-    toast.push('success', `已发起 ${bulkSelected.value.length} 个部署`, '结果会逐个弹提示')
+    toast.push('success', `已发起 ${ids.length} 个部署`, '结果会逐个弹提示')
     if (firstRunId) router.push(`/runs/${firstRunId}`)
   } catch (e:any) { saveErr.value = String(e?.message || e) }
   finally { bulkBusy.value = false }
 }
-
+const bulkDisplayRows = computed(() => [...targets.value]
+  .sort((a, b) => (a.subProjectId || '').localeCompare(b.subProjectId || ''))
+  .map(t => ({ id: t.id, subName: subProjects.value.find(s => s.id === t.subProjectId)?.name || '—', name: t.name, envTag: t.envTag, serverLine: `${serverName(t.serverId)} · ${t.remoteDir}` })))
 // ---- 删除运行日志 / 运行记录 ----
 async function removeRunLog(runId: string) {
   if (!await ask.ask({ title: '删除部署日志？', message: '该次运行的日志文件会被删除，运行记录保留。', danger: true, confirmText: '删除日志' })) return
@@ -578,22 +566,6 @@ async function openRecords(t: Target) {
   finally { recordsLoading.value = false }
 }
 
-const recordsTab = ref<'runs' | 'files'>('runs')
-const recordsRows = computed(() => recordsTab.value === 'runs' ? recordsRuns.value : recordsReleases.value)
-
-function runVariant(s?: string) {
-  if (s === 'SUCCESS') return 'success' as const
-  if (s === 'FAILED') return 'destructive' as const
-  if (s === 'ABORTED') return 'warning' as const
-  return 'accent' as const
-}
-function runStatus(s?: string) {
-  if (s === 'SUCCESS') return { t: '成功', c: 'badge--success' }
-  if (s === 'FAILED') return { t: '失败', c: 'badge--danger' }
-  if (s === 'ABORTED') return { t: '已中止', c: 'badge--warning' }
-  if (s === 'CREATED' || s === 'RUNNING') return { t: '进行中', c: 'badge--accent badge--dot' }
-  return { t: s || '-', c: '' }
-}
 
 async function reveal(rel?: Release) {
   if (!rel) return
@@ -654,7 +626,7 @@ function removePostCmd(i: number) {
       <div class="row row--gap">
         <span v-if="savedOk" class="saved-ok">已保存 ✓</span>
         <Button variant="secondary" size='sm' @click="showPreview">预览命令</Button>
-        <Button size='sm' v-if="targetsInView.length" @click="openBulkDeploy">⚡ 一键部署</Button>
+        <Button variant="secondary" size='sm' v-if="targetsInView.length" @click="openBulkDeploy">⚡ 一键部署</Button>
         <Button size='sm' @click="saveCurrent" :disabled="saving">{{ saving ? '保存中…' : '保存' }}</Button>
         <Button variant="destructive" size='sm' @click="deleteThisProject">删除项目</Button>
       </div>
@@ -881,66 +853,20 @@ function removePostCmd(i: number) {
       </div>
     </div>
 
-    <Dialog :open="!!recordsTarget" @update:open="(v: boolean) => { if (!v) recordsTarget = null }">
-      <DialogContent class="max-w-[760px] max-h-[80vh] flex flex-col gap-2 p-5">
-        <DialogHeader>
-          <DialogTitle class="flex items-center justify-between">
-            <span>记录 · {{ recordsTarget?.name }} <Badge :variant="envVariant(recordsTarget?.envTag)">{{ envLabel(recordsTarget?.envTag) }}</Badge></span>
-            <span class="row row--gap">
-              <Button :variant="recordsTab==='runs' ? 'default' : 'secondary'" size='sm' @click="recordsTab='runs'">部署记录 {{ recordsRuns.length }}</Button>
-              <Button :variant="recordsTab==='files' ? 'default' : 'secondary'" size='sm' @click="recordsTab='files'">本地版本包 {{ recordsReleases.length }}</Button>
-            </span>
-          </DialogTitle>
-          <DialogDescription><span class="mono">{{ serverName(recordsTarget?.serverId || '') }} · {{ recordsTarget?.remoteDir }}</span></DialogDescription>
-        </DialogHeader>
-        <div style="overflow:auto;padding-bottom:var(--s-5)">
-          <Alert v-if="recordsErr" variant="destructive"><AlertDescription>{{ recordsErr }}</AlertDescription></Alert>
-          <div v-if="recordsLoading" class="faint" style="padding:var(--s-4)">加载中…</div>
-          <div v-else-if="!recordsRows.length" class="empty" style="padding:var(--s-6)">
-            <div class="empty__title">{{ recordsTab==='runs' ? '还没有部署记录' : '还没有本地版本包' }}</div>
-            <div class="empty__desc">{{ recordsTab==='runs' ? '首次部署后会在这里看到每次部署/回滚的记录。' : '部署成功后，打包文件会按 日期/项目/环境 存入本地。' }}</div>
-          </div>
-
-          <Table>
-            <TableHeader><TableRow><TableHead>时间</TableHead><TableHead>类型</TableHead><TableHead>状态</TableHead><TableHead>版本</TableHead><TableHead>说明</TableHead><TableHead></TableHead></TableRow></TableHeader>
-            <TableBody>
-              <TableRow v-for="r in recordsRuns" :key="r.id">
-                <TableCell class="mono" style="font-size:var(--t-sm)">{{ fmtTime(r.startedAt) }}</TableCell>
-                <TableCell><Badge :variant="r.type==='rollback' ? 'warning' : 'secondary'">{{ r.type==='rollback'?'回滚':'部署' }}</Badge></TableCell>
-                <TableCell><Badge :variant="runVariant(r.status)">{{ runStatus(r.status).t }}</Badge></TableCell>
-                <TableCell class="mono" style="font-size:var(--t-sm)">{{ store.releaseById[r.toReleaseId || r.releaseId || '']?.version || '-' }}</TableCell>
-                <TableCell style="max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" :title="r.errorMessage || ''">{{ r.errorMessage || (r.steps?.done?.status==='success' ? '部署完成' : '-') }}</TableCell>
-                <TableCell class="col-r" style="white-space:nowrap">
-                  <Button variant="ghost" size='sm' @click="goRun(r.id)">查看</Button>
-                  <Button variant="ghost" size='sm' @click="removeRunLog(r.id)">删日志</Button>
-                  <Button variant="ghost" size='sm' @click="removeRun(r.id)">删记录</Button>
-                </TableCell>              </TableRow>
-            </TableBody>
-          </Table>
-
-          <Table>
-            <TableHeader><TableRow><TableHead>版本</TableHead><TableHead class="col-r">大小</TableHead><TableHead>打包时间</TableHead><TableHead>位置</TableHead><TableHead>存放路径</TableHead><TableHead></TableHead></TableRow></TableHeader>
-            <TableBody>
-              <TableRow v-for="r in recordsReleases" :key="r.id">
-                <TableCell class="mono cell-strong" style="font-size:var(--t-sm)">
-                  {{ r.version }}
-                  <div v-if="store.targetById[r.targetId]?.currentReleaseId === r.id" class="ver-live" style="margin-top:3px">当前线上</div>
-                </TableCell>
-                <TableCell class="col-r mono num" style="font-size:var(--t-sm)">{{ fmtBytes(r.sizeBytes) }}</TableCell>
-                <TableCell class="mono" style="font-size:var(--t-sm)">{{ fmtTime(r.createdAt) }}</TableCell>
-                <TableCell><Badge :variant="(r.location || 'local')==='remote' ? 'info' : 'secondary'">{{ (r.location || 'local')==='remote'?'线上':'本地' }}</Badge></TableCell>
-                <TableCell><div class="mono rec-path" :title="r.artifactPath">{{ r.artifactPath }}</div></TableCell>
-                <TableCell class="col-r" style="white-space:nowrap">
-                  <Button variant="ghost" size='sm' :disabled="store.targetById[r.targetId]?.currentReleaseId === r.id || r.status !== 'AVAILABLE'"
-                    @click="rollbackTo(r)">{{ store.targetById[r.targetId]?.currentReleaseId === r.id ? '已在线' : '回滚到此处' }}</Button>
-                  <Button variant="ghost" size='sm' v-if="(r.location || 'local') !== 'remote'" @click="reveal(r)">文件位置</Button>
-                </TableCell>
-              </TableRow>
-            </TableBody>
-          </Table>
-        </div>
-      </DialogContent>
-    </Dialog>
+    <RecordsDialog
+      :open="!!recordsTarget"
+      :target="recordsTarget"
+      :runs="recordsRuns"
+      :releases="recordsReleases"
+      :loading="recordsLoading"
+      :err="recordsErr"
+      @update:open="(v: boolean) => recordsTarget = v ? recordsTarget : null"
+      @go-run="goRun"
+      @remove-run-log="removeRunLog"
+      @remove-run="removeRun"
+      @rollback="rollbackTo"
+      @reveal="reveal"
+    />
 
     <div v-if="addSubOpen" class="overlay" @click.self="addSubOpen=false">
       <div class="dialog" style="max-width:520px">
@@ -961,52 +887,24 @@ function removePostCmd(i: number) {
       </div>
     </div>
 
-    <div v-if="wizardOpen && wizardSub" class="overlay" @click.self="wizardOpen=false">
-      <div class="dialog" style="max-width:600px">
-        <div class="dialog__head"><div>
-          <div class="dialog__title">配置子项目 {{ wizardIndex + 1 }}/{{ subProjects.length }} · {{ wizardSub.name }} <span class="stack" :class="`stack--${wizardSub.stackType}`">{{ wizardSub.stackType }}</span></div>
-          <div class="faint" style="font-size:var(--t-xs);margin-top:4px"><span class="mono">{{ wizardFullPath }}</span></div>
-        </div><Button variant="ghost" size='icon-sm' @click="wizardOpen=false">✕</Button></div>
-        <div class="dialog__body">
-          <Alert v-if="saveErr" variant="destructive" class="mb-4"><AlertDescription>{{ saveErr }}</AlertDescription></Alert>
-          <BuildConfigFields :config="wizardSub.buildConfig" :options="wizardBuildOptions" show-install-toggle />
-          <div class="hint" style="margin-top:var(--s-3)">配置会在保存后记住；后续可随时在详情页修改。</div>
-        </div>
-        <DialogFooter class="justify-start">
-          <Button variant="ghost" @click="wizardSkip">跳过此子项目</Button>
-          <span class="grow"></span>
-          <Button variant="secondary" @click="wizardSave(false)" :disabled="wizardSaving">{{ wizardSaving ? '保存中…' : '仅保存' }}</Button>
-          <Button @click="wizardSave(true)" :disabled="wizardSaving">{{ wizardSaving ? '保存中…' : '保存并配置下一个' }}</Button>
-        </DialogFooter>
-      </div>
-    </div>
-
-    <div v-if="bulkOpen" class="overlay" @click.self="bulkOpen=false">
-      <div class="dialog" style="max-width:640px;display:flex;flex-direction:column;max-height:80vh">
-        <div class="dialog__head"><div>
-          <div class="dialog__title">⚡ 一键部署</div>
-          <div class="faint" style="font-size:var(--t-xs);margin-top:4px">勾选要部署的目标，多个任务并行执行、结果逐个弹提示。</div>
-        </div><Button variant="ghost" size='icon-sm' @click="bulkOpen=false">✕</Button></div>
-        <div class="dialog__body" style="overflow:auto">
-          <div class="row row--between" style="margin-bottom:var(--s-2)">
-            <span class="label">已选 {{ bulkSelected.length }} / {{ bulkRows.length }}</span>
-            <Button variant="ghost" size='sm' @click="toggleAllBulk">{{ bulkSelected.length === bulkRows.length ? '全不选' : '全选' }}</Button>
-          </div>
-          <div v-for="t in bulkRows" :key="t.id" class="target" style="cursor:pointer" @click="toggleBulk(t.id)">
-            <Checkbox :model-value="bulkSelected.includes(t.id)" @update:model-value="toggleBulk(t.id)" @click.stop />
-            <div class="target__main">
-              <div class="target__name">{{ bulkSubName(t.id) }} <span class="faint">/</span> {{ t.name }} <Badge :variant="envVariant(t.envTag)">{{ envLabel(t.envTag) }}</Badge></div>
-              <div class="target__addr">{{ serverName(t.serverId) }} · <span class="mono">{{ t.remoteDir }}</span></div>
-            </div>
-          </div>
-          <div v-if="!bulkRows.length" class="empty" style="padding:var(--s-6)"><div class="empty__title">还没有可部署的目标</div><div class="empty__desc">先为子项目添加部署目标。</div></div>
-        </div>
-        <DialogFooter>
-          <Button variant="outline" @click="bulkOpen=false">取消</Button>
-          <Button class="grow" :disabled="bulkBusy || !bulkSelected.length" @click="runBulkDeploy">{{ bulkBusy ? '发起中…' : `开始部署（${bulkSelected.length}）` }}</Button>
-        </DialogFooter>
-      </div>
-    </div>
+    <SubProjectWizard
+      :sub="wizardSub"
+      :index="wizardIndex"
+      :total="subProjects.length"
+      :full-path="wizardFullPath"
+      :options="wizardBuildOptions"
+      :saving="wizardSaving"
+      :err="saveErr"
+      @save="wizardSave"
+      @skip="wizardSkip"
+    />
+<BulkDeployDialog
+      :open="bulkOpen"
+      :rows="bulkDisplayRows"
+      :busy="bulkBusy"
+      @update:open="bulkOpen = $event"
+      @start="runBulkDeploy"
+    />
   </div>
 </template>
 
