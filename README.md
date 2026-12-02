@@ -59,6 +59,25 @@ pnpm install
 
 以上命令在 macOS / Linux（终端）和 Windows（PowerShell）中均可直接使用。
 
+### 下载安装包
+
+到 [Releases](https://github.com/ll6074729/local-deploy-panel/releases/latest) 下载对应平台的文件：
+
+| 文件 | 平台 |
+|---|---|
+| `Local Deploy Panel_*_aarch64.dmg` | macOS Apple Silicon（M 系列） |
+| `Local Deploy Panel_*_x64-setup.exe` | Windows 10/11 x64 |
+
+**macOS 首次打开提示"已损坏，无法打开"？**
+
+安装包未做 Apple 开发者签名，从浏览器下载的文件会被 Gatekeeper 隔离拦截。在终端执行一次以下命令即可正常打开（每个新版本下载后执行一次）：
+
+```bash
+xattr -cr "/Applications/Local Deploy Panel.app"
+```
+
+**Windows**：若 SmartScreen 提示，点击"更多信息 → 仍要运行"。
+
 ## 快速开始
 
 ```bash
