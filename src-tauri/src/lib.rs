@@ -54,6 +54,8 @@ pub fn run() {
             commands::settings::get_data_info,
             commands::settings::clear_all_data,
             commands::updater::check_update,
+            commands::updater::install_update,
+            commands::updater::restart_app,
             commands::settings::get_settings,
             commands::settings::save_settings,
             commands::settings::get_diagnostics,

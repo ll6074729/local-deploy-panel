@@ -40,8 +40,10 @@ async function clearAll() {
 }
 
 // ---- 检查更新（GitHub Releases） ----
-const upd = ref<{ currentVersion: string; latestVersion?: string; hasUpdate: boolean; releaseUrl: string; notes?: string } | null>(null)
+const upd = ref<{ currentVersion: string; latestVersion?: string; hasUpdate: boolean; releaseUrl: string; notes?: string; assetUrl?: string; assetName?: string } | null>(null)
 const updChecking = ref(false)
+const updState = ref<'idle' | 'downloading' | 'installing' | 'done'>('idle')
+const isMac = /Macintosh|Mac OS/i.test(navigator.userAgent)
 async function checkUpdate() {
   updChecking.value = true; saveErr.value = ''
   try {
@@ -51,6 +53,26 @@ async function checkUpdate() {
   finally { updChecking.value = false }
 }
 async function openRelease() { if (upd.value) { try { await api.openUrl(upd.value.releaseUrl) } catch(e:any) { saveErr.value = String(e?.message || e) } } }
+
+// 应用内更新：下载并替换（macOS 重启生效；Windows 退出后由安装器接管）
+async function updateInPlace() {
+  if (!upd.value?.assetUrl || !upd.value.assetName) return
+  saveErr.value = ''
+  updState.value = 'downloading'
+  try {
+    await api.installUpdate(upd.value.assetUrl, upd.value.assetName)
+    updState.value = 'installing'
+    // macOS：替换完成后立即重启；Windows：安装器已启动、应用即将退出
+    if (/Macintosh|Mac OS/i.test(navigator.userAgent)) {
+      window.setTimeout(() => { updState.value = 'done'; api.restartApp().catch(() => {}) }, 800)
+    } else {
+      updState.value = 'done'
+    }
+  } catch (e:any) {
+    updState.value = 'idle'
+    saveErr.value = `应用内更新失败：${String(e?.message || e)}`
+  }
+}
 onMounted(async () => { api.checkUpdate().then(i => upd.value = i).catch(() => {}) })
 </script>
 
@@ -85,7 +107,16 @@ onMounted(async () => { api.checkUpdate().then(i => upd.value = i).catch(() => {
               <div>
                 <template v-if="upd.hasUpdate">
                   <div class="set-row__t" style="color:var(--accent)">发现新版本 v{{ upd.latestVersion }}</div>
-                  <button class="btn btn--primary btn--sm" style="margin-top:var(--s-2)" @click="openRelease">前往 GitHub 下载</button>
+                  <div class="row row--gap" style="margin-top:var(--s-2)">
+                    <button
+                      v-if="upd.assetUrl"
+                      class="btn btn--primary btn--sm"
+                      :disabled="updState === 'downloading' || updState === 'installing'"
+                      @click="updateInPlace"
+                    >{{ updState === 'downloading' ? '下载更新包…' : updState === 'installing' ? '安装中，即将重启…' : updState === 'done' ? '已更新' : '应用内更新' }}</button>
+                    <button class="btn btn--secondary btn--sm" @click="openRelease">前往下载页</button>
+                  </div>
+                  <div class="hint" style="margin-top:var(--s-2)">应用内更新会自动下载、替换并重启{{ isMac ? '（macOS 自动清除隔离标记）' : '（Windows 退出后由安装器接管）' }}。</div>
                   <pre v-if="upd.notes" class="cmd-block" style="white-space:pre-wrap;margin-top:var(--s-2);padding:var(--s-3);font-size:var(--t-2xs);max-height:200px;overflow:auto">{{ upd.notes }}</pre>
                 </template>
                 <div v-else class="set-row__t" style="color:var(--success)">已是最新版本<template v-if="upd.latestVersion">（v{{ upd.latestVersion }}）</template></div>
