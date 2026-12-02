@@ -14,6 +14,12 @@ const route = useRoute()
 // 平台检测：macOS 用自绘标题栏（Overlay 红绿灯），Windows 用系统原生标题栏
 const isMac = /Macintosh|Mac OS/i.test(navigator.userAgent)
 
+// 应用版本（动态读取，避免发版时漏改 UI 里的写死版本号）
+const appVersion = ref('v0.1.0')
+onMounted(() => {
+  import('@tauri-apps/api/app').then(m => m.getVersion()).then(v => { if (v) appVersion.value = `v${v}` }).catch(() => {})
+})
+
 // ---- 更新检查（利用 GitHub Releases） ----
 const update = ref<{ latestVersion?: string; releaseUrl: string } | null>(null)
 async function checkUpdateOnce() {
@@ -86,7 +92,7 @@ const nav = [
           <img :src="appIcon" class="side__logo" alt="本地部署面板" />
           <div>
             <div class="side__name">本地部署面板</div>
-            <div class="side__ver">v0.1.0 · macOS</div>
+            <div class="side__ver">{{ appVersion }} · macOS</div>
           </div>
         </div>
         <div class="side__label"><span>导航</span></div>
