@@ -39,6 +39,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
+          # 把所有下载过的 crate 源码也缓存，省去每次从 crates.io 拉取
+          cache-all-crates: true
 
       - name: Install frontend dependencies
         run: pnpm install --no-frozen-lockfile
@@ -79,6 +81,15 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
+          # 把所有下载过的 crate 源码也缓存，省去每次从 crates.io 拉取
+          cache-all-crates: true
+
+      # 缓存 Tauri bundler 自动下载的 NSIS 工具链，避免每次重新下载
+      - name: Cache Tauri bundler tools (NSIS)
+        uses: actions/cache@v4
+        with:
+          path: ~/AppData/Local/tauri
+          key: tauri-nsis-tools-v1
 
       - name: Install frontend dependencies
         run: pnpm install --no-frozen-lockfile
