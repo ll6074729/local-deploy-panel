@@ -39,7 +39,7 @@ function onClick(runId?: string) {
   position: fixed;
   top: calc(var(--titlebar-h) + var(--s-3));
   right: var(--s-5);
-  z-index: 1000;
+  z-index: 2000;
   display: flex;
   flex-direction: column;
   gap: var(--s-2);

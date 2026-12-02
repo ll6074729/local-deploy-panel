@@ -18,14 +18,15 @@ const delegatedProps = useForwardPropsEmits(props, emits)
 <template>
   <CheckboxRoot
     v-bind="delegatedProps"
+    style="width:16px;height:16px;border:1px solid var(--border-strong);border-radius:4px;background:var(--bg-surface);flex:none"
     :class="cn(
-      'peer h-4 w-4 shrink-0 rounded-sm border border-input shadow focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 data-[state=checked]:bg-primary data-[state=checked]:text-primary-foreground',
+      'peer inline-flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50',
       props.class,
     )"
   >
-    <CheckboxIndicator class="flex h-full w-full items-center justify-center text-current">
+    <CheckboxIndicator class="flex items-center justify-center">
       <slot>
-        <Check class="h-3 w-3" />
+        <Check style="width:12px;height:12px;color:var(--accent-ink)" />
       </slot>
     </CheckboxIndicator>
   </CheckboxRoot>

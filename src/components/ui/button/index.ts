@@ -7,10 +7,10 @@ export const buttonVariants = cva(
   {
     variants: {
       variant: {
-        default: 'bg-primary text-primary-foreground hover:opacity-90',
-        destructive: 'bg-destructive text-destructive-foreground hover:opacity-90',
-        outline: 'border border-input bg-transparent hover:bg-accent hover:text-accent-foreground',
-        secondary: 'bg-secondary text-secondary-foreground hover:opacity-80',
+        default: '[background:var(--accent)] [color:var(--accent-ink)] hover:opacity-90',
+        destructive: '[background:var(--danger)] [color:#fff] hover:opacity-90',
+        outline: '[border:1px_solid_var(--border-strong)] [background:var(--bg-surface)] hover:bg-accent hover:text-accent-foreground',
+        secondary: '[background:var(--bg-inset)] [color:var(--text-secondary)] hover:opacity-80',
         ghost: 'hover:bg-accent hover:text-accent-foreground',
         link: 'text-primary underline-offset-4 hover:underline',
       },

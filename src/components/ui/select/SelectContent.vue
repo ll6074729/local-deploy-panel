@@ -16,8 +16,9 @@ const delegatedComputed = computed(() => {
   <SelectPortal>
     <SelectContent
       v-bind="delegatedComputed"
+      style="background:var(--bg-elevated); border:1px solid var(--border-strong); z-index:1300"
       :class="cn(
-        'relative z-[1300] max-h-[var(--reka-select-content-available-height)] min-w-[8rem] overflow-hidden rounded-md border border-border bg-popover text-popover-foreground shadow-lg',
+        'relative max-h-[var(--reka-select-content-available-height)] min-w-[8rem] overflow-hidden rounded-md shadow-lg',
         position === 'popper' && 'data-[side=bottom]:translate-y-1 data-[side=top]:-translate-y-1',
         props.class,
       )"
