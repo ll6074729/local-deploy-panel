@@ -18,6 +18,15 @@ const filtered = computed(() => {
   return store.projects.filter(p => p.name.toLowerCase().includes(s) || p.rootPath.toLowerCase().includes(s))
 })
 
+// 历史用过的根目录，下拉可直接选择，也支持手填
+const recentRoots = computed(() => {
+  const seen: string[] = []
+  for (const p of store.projects) {
+    if (p.rootPath && !seen.includes(p.rootPath)) seen.push(p.rootPath)
+  }
+  return seen.slice(0, 8)
+})
+
 function targetCount(projectId: string) { return store.targets.filter(t => t.projectId === projectId).length }
 function lastRun(projectId: string) { return store.runs.find(r => r.projectId === projectId) }
 
@@ -27,6 +36,11 @@ async function pickDir() {
     const p = await api.pickDirectory()
     if (p) form.value.rootPath = p
   } catch (e:any) { createErr.value = String(e?.message || e) }
+}
+
+function openCreate() {
+  createErr.value = ''
+  creating.value = true
 }
 
 async function createProject() {
@@ -57,7 +71,7 @@ async function createProject() {
       <div class="toolbar__title">项目 <span class="badge">{{ store.projects.length }}</span></div>
       <div class="row row--gap">
         <div class="search"><span style="color:var(--text-disabled)">⌕</span><input v-model="q" placeholder="搜索项目名或路径" /></div>
-        <button class="btn btn--primary btn--sm" @click="creating = !creating">+ 新建项目</button>
+        <button class="btn btn--primary btn--sm" @click="openCreate">+ 新建项目</button>
       </div>
     </div>
 
@@ -70,15 +84,27 @@ async function createProject() {
         <span class="flow-hint__step"><span class="flow-hint__n">3</span><span>点部署，看三阶段进度</span></span>
       </div>
 
-      <div v-if="creating" class="card" style="margin-bottom:var(--s-5)">
-        <div class="card__head"><div class="card__title">新建项目</div></div>
-        <div class="card__body" style="display:grid;gap:var(--s-4);max-width:720px">
-          <div v-if="createErr" class="notice notice--danger"><span class="notice__icon">!</span><div>{{ createErr }}</div></div>
-          <label class="field"><span class="label">项目名称（可选）</span><input v-model="form.name" class="input" placeholder="留空则用目录名" /></label>
-          <label class="field"><span class="label">项目根目录</span>
-            <div class="row row--gap"><input v-model="form.rootPath" class="input grow mono" placeholder="/path/to/project" /><button class="btn btn--secondary" @click="pickDir">选择目录</button></div>
-          </label>
-          <div class="row row--gap"><button class="btn btn--primary" @click="createProject" :disabled="submitting || !form.rootPath.trim()">{{ submitting ? '创建中…' : '创建并识别' }}</button><button class="btn btn--ghost" @click="creating=false">取消</button></div>
+      <div v-if="creating" class="overlay" @click.self="creating=false">
+        <div class="dialog" style="max-width:560px">
+          <div class="dialog__head"><div><div class="dialog__title">新建项目</div><div class="faint" style="font-size:var(--t-xs);margin-top:4px">选择根目录后自动识别技术栈和构建命令。</div></div><button class="btn btn--ghost btn--sm btn--icon" @click="creating=false">✕</button></div>
+          <div class="dialog__body">
+            <div v-if="createErr" class="notice notice--danger" style="margin-bottom:var(--s-4)"><span class="notice__icon">!</span><div>{{ createErr }}</div></div>
+            <label class="field"><span class="label">项目名称（可选）</span><input v-model="form.name" class="input" placeholder="留空则用目录名" /></label>
+            <label class="field" style="margin-top:var(--s-4)"><span class="label">项目根目录</span>
+              <div class="row row--gap">
+                <input v-model="form.rootPath" class="input grow mono" list="recent-roots" placeholder="/path/to/project，可下拉选择或手填" />
+                <datalist id="recent-roots">
+                  <option v-for="r in recentRoots" :key="r" :value="r">{{ r }}</option>
+                </datalist>
+                <button class="btn btn--secondary" @click="pickDir">浏览…</button>
+              </div>
+              <span v-if="recentRoots.length" class="hint">下拉可选择之前用过的目录</span>
+            </label>
+          </div>
+          <div class="dialog__foot">
+            <button class="btn btn--ghost" @click="creating=false">取消</button>
+            <button class="btn btn--primary" @click="createProject" :disabled="submitting || !form.rootPath.trim()">{{ submitting ? '创建中…' : '创建并识别' }}</button>
+          </div>
         </div>
       </div>
 
@@ -86,7 +112,7 @@ async function createProject() {
         <div class="empty__icon">◼</div>
         <div class="empty__title">还没有项目</div>
         <div class="empty__desc">新建一个项目，LDP 会自动识别技术栈并推断构建命令。</div>
-        <button class="btn btn--primary" @click="creating=true">+ 新建项目</button>
+        <button class="btn btn--primary" @click="openCreate">+ 新建项目</button>
       </div>
 
       <div v-else class="proj-list">

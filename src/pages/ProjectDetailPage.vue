@@ -2,10 +2,11 @@
 import { ref, computed, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAppStore } from '../stores/app'
+import { useToastStore } from '../stores/toast'
 import { api } from '../lib/api'
 import type { Project, Target, InferResult, BuildOption, TargetBuildConfig, DeployRun, Release } from '../types'
 
-const route = useRoute(); const router = useRouter(); const store = useAppStore()
+const route = useRoute(); const router = useRouter(); const store = useAppStore(); const toast = useToastStore()
 const id = computed(() => route.params.id as string)
 const project = ref<Project | null>(null)
 const targets = ref<Target[]>([])
@@ -25,6 +26,23 @@ const envBadge = (t?: string) => t === 'prod' ? 'badge--warning' : t === 'previe
 
 const buildOptions = ref<BuildOption[]>([])
 const loadingBuildOptions = ref(false)
+
+// 历史项目根目录，供下拉选择；也可手填
+const recentRoots = computed(() => {
+  const seen: string[] = []
+  for (const p of store.projects) {
+    if (p.rootPath && !seen.includes(p.rootPath)) seen.push(p.rootPath)
+  }
+  return seen.slice(0, 8)
+})
+
+async function browseRoot() {
+  saveErr.value = ''
+  try {
+    const p = await api.pickDirectory()
+    if (p && project.value) project.value.rootPath = p
+  } catch (e:any) { saveErr.value = String(e?.message || e) }
+}
 
 const loadErr = ref('')
 async function load() {
@@ -116,6 +134,8 @@ async function runInfer() {
 }
 
 const saveErr = ref('')
+const savedOk = ref(false)
+let savedTimer: number | undefined
 async function saveProject() {
   if (!project.value) return
   saving.value = true
@@ -123,6 +143,13 @@ async function saveProject() {
   try {
     project.value = await api.saveProject(project.value)
     await store.refreshProjects()
+    if (project.value?.buildConfig && project.value.buildConfig.runInstall === undefined) {
+      project.value.buildConfig.runInstall = true
+    }
+    savedOk.value = true
+    toast.push('success', '项目已保存', project.value.name)
+    window.clearTimeout(savedTimer)
+    savedTimer = window.setTimeout(() => savedOk.value = false, 2000)
   } catch (e:any) { saveErr.value = String(e?.message || e) }
   finally { saving.value = false }
 }
@@ -323,8 +350,9 @@ function removePostCmd(i: number) {
         <span class="stack" :class="`stack--${project.stackType}`">{{ project.stackType }}</span>
       </div>
       <div class="row row--gap">
+        <span v-if="savedOk" class="saved-ok">已保存 ✓</span>
         <button class="btn btn--secondary btn--sm" @click="showPreview">预览命令</button>
-        <button class="btn btn--secondary btn--sm" @click="saveProject" :disabled="saving">保存</button>
+        <button class="btn btn--primary btn--sm" @click="saveProject" :disabled="saving">{{ saving ? '保存中…' : '保存' }}</button>
       </div>
     </div>
 
@@ -404,7 +432,15 @@ function removePostCmd(i: number) {
           <div class="card__head"><div class="card__title">项目信息</div></div>
           <div class="card__body" style="display:flex;flex-direction:column;gap:var(--s-3)">
             <label class="field"><span class="label">名称</span><input v-model="project.name" class="input" /></label>
-            <label class="field"><span class="label">根目录</span><input v-model="project.rootPath" class="input mono" /></label>
+            <label class="field"><span class="label">根目录</span>
+              <div class="row row--gap">
+                <input v-model="project.rootPath" class="input mono grow" list="recent-roots-detail" />
+                <datalist id="recent-roots-detail">
+                  <option v-for="r in recentRoots" :key="r" :value="r">{{ r }}</option>
+                </datalist>
+                <button class="btn btn--secondary btn--sm" @click="browseRoot">浏览…</button>
+              </div>
+            </label>
             <div class="hint">版本备份位置在「目标」设置里按目标选择（本地版本库 / 线上目标目录）。路径、命令、版本号等技术数据使用等宽字体显示。</div>
           </div>
         </div>
@@ -576,6 +612,7 @@ function removePostCmd(i: number) {
 .target__name { font-size:var(--t-base); font-weight:500; display:flex; align-items:center; gap:var(--s-2); }
 .target__addr { font-family:var(--font-mono); font-size:var(--t-2xs); color:var(--text-tertiary); margin-top:2px; }
 .build-override { display:flex; flex-direction:column; padding:var(--s-3) var(--s-4); background:var(--bg-inset); border:1px solid var(--border-subtle); border-radius:var(--r-sm); }
+.saved-ok { color:var(--success); font-size:var(--t-sm); font-weight:500; }
 .rec-path { font-size:var(--t-2xs); color:var(--text-tertiary); max-width:280px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .ver-live { font-size:var(--t-2xs); color:var(--success); }
 </style>
