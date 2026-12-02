@@ -72,15 +72,22 @@ fn is_key_content(s: &str) -> bool {
 /// third-party binary needs to be installed.
 fn askpass(dir: &Path, password: &str) -> Result<PathBuf> {
     let pass_path = write_private(dir, "pass", &format!("{password}\n"))?;
-    let script_path = dir.join("askpass.sh");
-    let escaped = pass_path.to_string_lossy().replace('\'', "'\\''");
-    std::fs::write(&script_path, format!("#!/bin/sh\n/bin/cat '{escaped}'\n"))?;
+    #[cfg(windows)]
+    {
+        // Windows OpenSSH 通过 cmd 脚本输出密码文件内容
+        let script_path = dir.join("askpass.cmd");
+        std::fs::write(&script_path, "@echo off\r\ntype \"%~dp0pass\"\r\n")?;
+        Ok(script_path)
+    }
     #[cfg(unix)]
     {
+        let script_path = dir.join("askpass.sh");
+        let escaped = pass_path.to_string_lossy().replace('\'', "'\\''");
+        std::fs::write(&script_path, format!("#!/bin/sh\n/bin/cat '{escaped}'\n"))?;
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&script_path, std::fs::Permissions::from_mode(0o700))?;
+        Ok(script_path)
     }
-    Ok(script_path)
 }
 
 impl AuthContext {
@@ -306,15 +313,16 @@ pub async fn run_post_commands(ctx: &Ctx) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::unix::fs::PermissionsExt;
 
+    #[cfg(unix)]
     #[test]
     fn askpass_is_private_and_prints_password() {
         let dir = make_temp_dir().unwrap();
         let p = askpass(&dir, "p@ss word").unwrap();
+        use std::os::unix::fs::PermissionsExt;
         let mode = std::fs::metadata(&p).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode, 0o700);
-        let out = std::process::Command::new(&p).output().unwrap();
+        let out = std::process::Command::new("sh").arg(&p).output().unwrap();
         assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "p@ss word");
         std::fs::remove_dir_all(&dir).ok();
     }

@@ -11,6 +11,9 @@ const store = useAppStore()
 const toast = useToastStore()
 const route = useRoute()
 
+// 平台检测：macOS 用自绘标题栏（Overlay 红绿灯），Windows 用系统原生标题栏
+const isMac = /Macintosh|Mac OS/i.test(navigator.userAgent)
+
 // ---- 更新检查（利用 GitHub Releases） ----
 const update = ref<{ latestVersion?: string; releaseUrl: string } | null>(null)
 async function checkUpdateOnce() {
@@ -71,7 +74,7 @@ const nav = [
 
 <template>
   <div class="app-shell">
-    <header class="titlebar" data-tauri-drag-region>
+    <header v-if="isMac" class="titlebar" data-tauri-drag-region>
       <!-- 左侧留白给系统红绿灯按钮（位置由 tauri.conf.json 的 trafficLightPosition 决定） -->
       <div class="titlebar__lights-space" data-tauri-drag-region></div>
       <div class="titlebar__name" data-tauri-drag-region>本地部署面板</div>

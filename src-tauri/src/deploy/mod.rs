@@ -394,6 +394,7 @@ async fn run_step_cmd(ctx: &Ctx, cmd: &str, cwd: &str, kind: &str) -> Result<()>
 
 /// GUI apps on macOS inherit a minimal PATH, so tools installed via nvm,
 /// Homebrew, volta, pnpm, ... are not found. Build a practical PATH once.
+#[cfg(target_os = "macos")]
 fn shell_path() -> &'static str {
     static PATH: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     PATH.get_or_init(|| {
@@ -429,8 +430,19 @@ async fn run_shell(cmd: &str, cwd: &str, ctx: &Ctx) -> Result<std::process::Exit
     if !Path::new(cwd).is_dir() {
         return Err(anyhow!("LDP-0201: 项目根目录不存在: {cwd}"));
     }
-    let mut c = Command::new("sh");
-    c.arg("-lc").arg(cmd).current_dir(cwd).env("PATH", shell_path()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    #[cfg(target_os = "macos")]
+    let mut c = {
+        let mut c = Command::new("sh");
+        c.arg("-lc").arg(cmd).current_dir(cwd).env("PATH", shell_path());
+        c
+    };
+    #[cfg(not(target_os = "macos"))]
+    let mut c = {
+        let mut c = Command::new("cmd");
+        c.arg("/C").arg(cmd).current_dir(cwd);
+        c
+    };
+    c.stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = c.spawn().context("spawn shell")?;
     let stdout = child.stdout.take();
     let stderr = child.stderr.take();
