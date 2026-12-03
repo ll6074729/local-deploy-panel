@@ -807,10 +807,14 @@ svg.i { width:16px; height:16px; flex:none; fill:none; stroke:currentColor; stro
 
   // 执行状态切换
   var runMap = {
-    running: { glyph:'↻', title:'正在部署', sub:'准备 → 传输 → 上线 · 第 2 阶段进行中', phases:['done','doing','todo'], a:'00:32', b:'2.4 MB/s', c:'00:16', now:'正在上传 <span class="mono">24/38</span> 个文件 · <span class="mono">8.6 MB / 13.4 MB</span>', hint:'线上仍是旧版本，不影响访问', foot:'进行中', result:null },
-    success: { glyph:'✓', title:'部署成功', sub:'商城前端 → 生产机 A:/www/shop · 已完成', phases:['done','done','done'], a:'00:48', b:'2.4 MB/s', c:'—', now:'部署完成 · <span class="mono">38/38</span> 个文件已上传', hint:'线上已是新版本 v2026.12.03-1421', foot:'已成功', result:{g:'✓',t:'部署成功',d:'v2026.12.03-1421 已上线 · 线上版本已切换',cls:''} },
-    failed:  { glyph:'✕', title:'部署失败', sub:'准备阶段 · 构建命令返回 exit 1', phases:['failed','todo','todo'], a:'00:19', b:'—', c:'—', now:'构建失败：<span class="mono">pnpm --filter shop-web build</span> 返回 exit 1', hint:'线上版本未被修改，仍可正常访问', foot:'已失败', result:{g:'✕',t:'部署失败 · BUILD_FAILED',d:'可能的原因：产物目录不存在或构建脚本异常 · 线上版本未受影响',cls:'is-bad'} },
-    rollback:{ glyph:'↺', title:'回滚完成', sub:'v2026.12.03-1421 → v2026.12.03-0830', phases:['skipped','done','done'], a:'00:14', b:'—', c:'—', now:'已回滚至 <span class="mono">v2026.12.03-0830</span> · 服务已重启', hint:'当前线上版本为 v2026.12.03-0830', foot:'已回滚', result:{g:'↺',t:'回滚成功',d:'v2026.12.03-1421 → v2026.12.03-0830 · 目标：生产机 A:/www/shop',cls:'is-info'} }
+    running: { glyph:'↻', title:'正在部署', sub:'准备 → 传输 → 上线 · 第 2 阶段进行中', phases:['done','doing','todo'], a:'00:32', b:'2.4 MB/s', c:'00:16', now:'正在上传 <span class="mono">24/38</span> 个文件 · <span class="mono">8.6 MB / 13.4 MB</span>', hint:'线上仍是旧版本，不影响访问', foot:'进行中', result:null,
+      log:[['15:31:21','cmd','node v22.14.0 / pnpm 10.4.1 / cwd 可用'],['15:31:22','cmd','pnpm exec vite build --mode production…'],['15:31:49','ok','✓ dist/assets/index-Bk9pQ.js 148.20 kB │ gzip: 48.11 kB'],['15:31:50','cmd','上传 24/38 · 8.6 MB / 13.4 MB · 2.4 MB/s']] },
+    success: { glyph:'✓', title:'部署成功', sub:'商城前端 → 生产机 A:/www/shop · 已完成', phases:['done','done','done'], a:'00:48', b:'2.4 MB/s', c:'—', now:'部署完成 · <span class="mono">38/38</span> 个文件已上传', hint:'线上已是新版本 v2026.12.03-1421', foot:'已成功', result:{g:'✓',t:'部署成功',d:'v2026.12.03-1421 已上线 · 线上版本已切换',cls:''},
+      log:[['15:31:21','cmd','node v22.14.0 / pnpm 10.4.1 / cwd 可用'],['15:31:22','cmd','pnpm exec vite build --mode production…'],['15:31:49','ok','✓ dist/assets/index-Bk9pQ.js 148.20 kB │ gzip: 48.11 kB'],['15:32:06','ok','✓ 38/38 文件已上传 · 校验通过'],['15:32:09','ok','✓ PM2 process restarted: shop (pid 18402)']] },
+    failed:  { glyph:'✕', title:'部署失败', sub:'准备阶段 · 构建命令返回 exit 1', phases:['failed','todo','todo'], a:'00:19', b:'—', c:'—', now:'构建失败：<span class="mono">pnpm --filter shop-web build</span> 返回 exit 1', hint:'线上版本未被修改，仍可正常访问', foot:'已失败', result:{g:'✕',t:'部署失败 · BUILD_FAILED',d:'可能的原因：产物目录不存在或构建脚本异常 · 线上版本未受影响',cls:'is-bad'},
+      log:[['15:30:41','cmd','node v22.14.0 / pnpm 10.4.1 / cwd 可用'],['15:30:42','cmd','pnpm --filter shop-web build'],['15:30:58','err','✕ Error: ENOENT: no such file or directory, apps/shop-web/dist'],['15:30:59','err','✕ 构建失败 exit 1 · 未上传任何文件 · 线上版本保持不变']] },
+    rollback:{ glyph:'↺', title:'回滚完成', sub:'v2026.12.03-1421 → v2026.12.03-0830', phases:['skipped','done','done'], a:'00:14', b:'—', c:'—', now:'已回滚至 <span class="mono">v2026.12.03-0830</span> · 服务已重启', hint:'当前线上版本为 v2026.12.03-0830', foot:'已回滚', result:{g:'↺',t:'回滚成功',d:'v2026.12.03-1421 → v2026.12.03-0830 · 目标：生产机 A:/www/shop',cls:'is-info'},
+      log:[['15:40:02','cmd','rollback shop-web → v2026.12.03-0830'],['15:40:03','ok','✓ 校验回滚目录文件完整 · 4.7 MB'],['15:40:11','ok','✓ 备份当前版本 v2026.12.03-1421'],['15:40:16','ok','✓ 目录已切换 · PM2 restarted (pid 18402)']] }
   };
   function setRun(state) {
     var m = runMap[state]; if (!m) return;
@@ -819,6 +823,10 @@ svg.i { width:16px; height:16px; flex:none; fill:none; stroke:currentColor; stro
     $('#metricA').textContent = m.a; $('#metricB').textContent = m.b; $('#metricC').textContent = m.c;
     $('#nowText').innerHTML = m.now; $('#nowHint').textContent = m.hint;
     $('#footHint').textContent = m.hint; $('#footState').textContent = m.foot;
+    $('#logBody').innerHTML = m.log.map(function (l, i) {
+      return '<div class="log__line"><span class="log__no">' + (i + 1) + '</span><span class="log__time">' + l[0] + '</span><span class="log__' + l[1] + '">' + l[2] + '</span></div>';
+    }).join('');
+    var lh = document.querySelector('.log__head span'); if (lh) lh.textContent = '实时事件流 · ' + m.log.length + ' 行';
     $$('.phase').forEach(function (p, i) {
       p.dataset.state = m.phases[i];
       var g = p.querySelector('.phase__glyph');
