@@ -27,7 +27,10 @@ function pickBuild(cmd: string) {
 <template>
   <div class="flex flex-col gap-3">
     <div v-if="showInstallToggle" class="flex flex-col gap-1">
-      <Checkbox :model-value="config.runInstall !== false" @update:model-value="(v: any) => config.runInstall = v">执行安装命令</Checkbox>
+      <label class="chk">
+        <Checkbox :model-value="config.runInstall !== false" @update:model-value="(v: any) => config.runInstall = v" />
+        <span>执行安装命令</span>
+      </label>
       <span class="hint">本地依赖已安装时可关闭，部署时会跳过安装步骤（命令仍保留）。</span>
     </div>
     <label class="field"><span class="label">安装命令</span>
@@ -48,3 +51,7 @@ function pickBuild(cmd: string) {
     </label>
   </div>
 </template>
+
+<style scoped>
+.chk { display:flex; align-items:center; gap:var(--s-2); font-size:var(--t-sm); color:var(--text-primary); cursor:pointer; }
+</style>

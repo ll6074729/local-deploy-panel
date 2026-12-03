@@ -87,7 +87,6 @@ const inheritLabel = computed(() => props.inherited.backupLocation === 'remote' 
             <Select v-model="tgt.serverId">
               <SelectTrigger class="w-full"><SelectValue placeholder="选择服务器" /></SelectTrigger>
               <SelectContent>
-                <SelectItem value="" disabled>选择服务器</SelectItem>
                 <SelectItem v-for="s in serverOptions" :key="s.id" :value="s.id">{{ s.name }} · {{ s.host }}:{{ s.port }}</SelectItem>
               </SelectContent>
             </Select>
@@ -111,10 +110,10 @@ const inheritLabel = computed(() => props.inherited.backupLocation === 'remote' 
               </div>
             </label>
             <label class="field"><span class="label">备份位置</span>
-              <Select v-model="tgt.backupLocation">
+              <Select :model-value="tgt.backupLocation || '__inherit__'" @update:model-value="(v: any) => { if (tgt) tgt.backupLocation = v === '__inherit__' ? '' : v }">
                 <SelectTrigger class="w-full"><SelectValue placeholder="" /></SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="">继承项目（{{ inheritLabel }}）</SelectItem>
+                  <SelectItem value="__inherit__">继承项目（{{ inheritLabel }}）</SelectItem>
                   <SelectItem value="local">本地版本库</SelectItem>
                   <SelectItem value="remote">线上目标目录</SelectItem>
                 </SelectContent>
@@ -148,11 +147,11 @@ const inheritLabel = computed(() => props.inherited.backupLocation === 'remote' 
             <div v-for="(c,i) in tgt.postCommands" :key="c.id" style="display:grid;grid-template-columns:1fr auto auto auto;gap:var(--s-2);margin-top:var(--s-2);align-items:center">
               <Input class="mono" v-model="c.cmd" placeholder="pm2 restart app" />
               <Input class="mono" v-model.number="c.timeoutSec" style="width:76px" type="number" min="1" />
-              <Checkbox v-model="c.ignoreError" class="scale-90">忽略失败</Checkbox>
+              <label class="chk"><Checkbox v-model="c.ignoreError" /><span>忽略失败</span></label>
               <Button variant="ghost" size='sm' @click="removePostCmd(i)">删</Button>
             </div>
           </div>
-        </div>
+    </template>
   </DrawerSheet>
 </template>
 
@@ -165,5 +164,6 @@ const inheritLabel = computed(() => props.inherited.backupLocation === 'remote' 
 .label { font-size:var(--t-sm); color:var(--text-secondary); font-weight:500; }
 .hint { font-size:var(--t-xs); color:var(--text-tertiary); }
 .mono { font-family:var(--font-mono); }
+.chk { display:flex; align-items:center; gap:var(--s-1); font-size:var(--t-xs); color:var(--text-secondary); cursor:pointer; white-space:nowrap; }
 .mt-2 { margin-top:var(--s-2); }
 </style>

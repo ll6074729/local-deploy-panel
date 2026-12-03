@@ -6,6 +6,7 @@ import { Badge } from '@/components/ui/badge'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Input } from '@/components/ui/input'
 import BuildConfigFields from '@/components/BuildConfigFields.vue'
+import TargetDrawer from '@/components/TargetDrawer.vue'
 import RecordsDialog from '@/components/RecordsDialog.vue'
 import { useSubProjects } from '../composables/useSubProjects'
 import SubProjectWizard from '@/components/SubProjectWizard.vue'
@@ -301,7 +302,7 @@ async function saveCurrent() {
   finally { saving.value = false }
 }
 
-const inheritedBuild = computed(() => mergeBuildConfig(project.value))
+const inheritedBuild = computed(() => ({ ...mergeBuildConfig(project.value), backupLocation: project.value?.backupLocation ?? '' }))
 
 const editingEffective = computed(() => {
   const tb = editBuild.value
@@ -549,8 +550,8 @@ async function deleteThisProject() {
               <span v-for="e in infer.evidence" :key="e" class="src-tag">{{ e }}</span>
               <span v-if="!infer.evidence.length" class="faint">未命中特征文件，请手动配置。</span>
             </div>
-            <div v-if="hasSubs" class="subprojects">
-              <div class="row row--between">
+                        <div v-if="hasSubs" class="subprojects">
+              <div class="flex items-center justify-between gap-2 mb-2">
                 <div class="infer-field__label">子项目（{{ subProjects.length }}）</div>
                 <div class="row row--gap">
                   <Button variant="ghost" size='sm' @click="openAddSub">+ 添加</Button>
@@ -561,18 +562,15 @@ async function deleteThisProject() {
                   <Button variant="destructive" size='sm' v-if="selectedSub" @click="removeSub(selectedSub.id)">删除</Button>
                 </div>
               </div>
-              <div class="row row--gap" style="flex-wrap:wrap">
-                <button
-                  v-for="s in subProjects" :key="s.id"
-                  class="sub-tab" :class="{ 'sub-tab--on': s.id === selectedSubId }"
-                  @click="selectedSubId = s.id; loadBuildOptions()"
-                >
-                  <span class="stack" :class="`stack--${s.stackType}`">{{ s.stackType }}</span>
-                  {{ s.name }}
-                  <span class="faint mono" style="font-size:var(--t-2xs)">{{ s.path }}</span>
-                </button>
-              </div>
-              <div class="hint">子项目路径：<span class="mono">{{ selectedSub?.path }}</span> · 每个子项目有独立的构建配置与目标，右上角可删除。</div>
+              <Tabs v-model="selectedSubId">
+                <TabsList class="w-full">
+                  <TabsTrigger v-for="s in subProjects" :key="s.id" :value="s.id" class="gap-1.5">
+                    <span class="stack" :class="`stack--${s.stackType}`">{{ s.stackType }}</span>
+                    {{ s.name }}
+                  </TabsTrigger>
+                </TabsList>
+              </Tabs>
+              <div class="hint">子项目路径：<span class="mono">{{ selectedSub?.path }}</span></div>
             </div>
             <div v-else-if="layout !== 'single' && candidates.length" class="subprojects">
               <div class="infer-field__label">
@@ -591,33 +589,25 @@ async function deleteThisProject() {
               <template v-if="!hasSubs">
                 <label class="infer-field"><div class="infer-field__label">技术栈</div>
                   <Select v-model="project.stackType">
-  <SelectTrigger class="w-full"><SelectValue placeholder="" /></SelectTrigger>
-  <SelectContent>
-      <SelectItem value="vue">vue</SelectItem>
-      <SelectItem value="node">node</SelectItem>
-      <SelectItem value="php">php</SelectItem>
-      <SelectItem value="java">java</SelectItem>
-      <SelectItem value="unknown">unknown</SelectItem>
-  </SelectContent>
-</Select>
+                    <SelectTrigger class="w-full"><SelectValue placeholder="" /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="vue">vue</SelectItem><SelectItem value="node">node</SelectItem><SelectItem value="php">php</SelectItem><SelectItem value="java">java</SelectItem><SelectItem value="unknown">unknown</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </label>
+                <label class="infer-field"><div class="infer-field__label">依赖策略</div>
+                  <Select v-model="project.depStrategy">
+                    <SelectTrigger class="w-full"><SelectValue placeholder="" /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="remote">远端安装</SelectItem><SelectItem value="local">本地随包上传</SelectItem>
+                    </SelectContent>
+                  </Select>
                 </label>
               </template>
               <label class="infer-field"><div class="infer-field__label">包管理器</div><Input class="mono" v-model="bf.packageManager" placeholder="npm / pnpm / yarn / maven..." /></label>
-                            <BuildConfigFields class="col-span-full" :config="bf" :options="buildOptions" :loading="loadingBuildOptions" show-install-toggle />
-              <label class="infer-field"><div class="infer-field__label">产物路径</div><Input class="mono" v-model="bf.artifactPath" placeholder="dist / build / target..." /></label>
-              <template v-if="!hasSubs">
-                <label class="infer-field"><div class="infer-field__label">依赖策略</div>
-                  <Select v-model="project.depStrategy">
-  <SelectTrigger class="w-full"><SelectValue placeholder="" /></SelectTrigger>
-  <SelectContent>
-      <SelectItem value="remote">远端安装</SelectItem>
-      <SelectItem value="local">本地随包上传</SelectItem>
-  </SelectContent>
-</Select>
-                </label>
-              </template>
             </div>
-            <Alert v-if="infer?.warnings?.length"><AlertDescription><div v-for="w in infer.warnings" :key="w">{{ w }}</div></AlertDescription></Alert>
+            <BuildConfigFields v-if="bf" :config="bf" :options="buildOptions" :loading="loadingBuildOptions" :show-install-toggle="!hasSubs" />
+            <Alert v-if="infer?.warnings?.length && !hasSubs"><AlertDescription><div v-for="w in infer.warnings" :key="w">{{ w }}</div></AlertDescription></Alert>
             <div v-if="preview" class="cmd-block"><div v-for="(c,i) in preview" :key="i" class="cmd-block__row"><span class="cmd-block__cwd">{{ i+1 }}</span><span class="cmd-block__cmd grow">{{ c }}</span></div></div>
           </div>
         </div>

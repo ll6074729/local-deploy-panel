@@ -50,35 +50,34 @@ const bulkBusy = ref(false)
 const bulkRows = ref<{ id: string; subName: string; name: string; envTag: string; serverLine: string }[]>([])
 const monitorOpen = ref(false)
 const monitorIds = ref<string[]>([])
-const subsCache = ref<Record<string, SubProject[]>>({})
 
-async function openBulkDeploy() {
+/** 单个项目的一键部署：rows = 该项目（含其子项目）下已配置好的目标 */
+async function openProjectBulk(p: { id: string; name: string }) {
   bulkBusy.value = true
   try {
-    // 收集所有项目的子项目缓存，用于三级合并判断"已配置好"
-    const subsMap: Record<string, SubProject[]> = {}
-    for (const p of store.projects) {
-      try { subsMap[p.id] = await api.listSubProjects(p.id) } catch { subsMap[p.id] = [] }
-    }
-    subsCache.value = subsMap
+    let subs: SubProject[] = []
+    try { subs = await api.listSubProjects(p.id) } catch { subs = [] }
     bulkRows.value = store.targets
-      .filter(t => t.serverId && t.remoteDir)
+      .filter(t => t.projectId === p.id && t.serverId && t.remoteDir)
       .map(t => {
-        const project = store.projectById[t.projectId]
-        const sub = (subsMap[t.projectId] || []).find(s => s.id === t.subProjectId) || null
-        const merged = mergeBuildConfig(project, sub, t)
+        const sub = subs.find(s => s.id === t.subProjectId) || null
+        const merged = mergeBuildConfig(store.projectById[p.id] || ({ id: p.id, name: p.name } as any), sub, t)
         return {
           id: t.id,
-          subName: project?.name || '—',
+          subName: sub ? `${p.name} / ${sub.name}` : p.name,
           name: t.name,
           envTag: t.envTag,
           serverLine: `${store.serverById[t.serverId]?.name || '?'} · ${t.remoteDir}`,
           configured: !!(merged.buildCmd || merged.artifactPath),
-          _t: t, _project: project, _sub: sub,
+          _t: t, _project: p, _sub: sub,
         } as any
       })
       .filter(r => r.configured)
       .map(({ id, subName, name, envTag, serverLine }) => ({ id, subName, name, envTag, serverLine }))
+    if (!bulkRows.value.length) {
+      toast.push('info', '没有可部署的目标', '先为该项目的子项目配置构建并添加目标。')
+      return
+    }
     bulkOpen.value = true
   } finally { bulkBusy.value = false }
 }
@@ -190,7 +189,6 @@ async function createProject() {
       <div class="toolbar__title">项目 <Badge>{{ store.projects.length }}</Badge></div>
       <div class="row row--gap">
         <div class="search"><span style="color:var(--text-disabled)">⌕</span><input v-model="q" placeholder="搜索项目名或路径" /></div>
-        <Button variant="secondary" size='sm' :disabled="bulkBusy || !store.targets.length" @click="openBulkDeploy">⚡ 一键部署</Button>
         <Button size='sm' @click="openCreate">+ 新建项目</Button>
       </div>
     </div>
@@ -284,6 +282,7 @@ async function createProject() {
             <div class="proj__stat"><b>{{ lastRun(p.id)?.status === 'SUCCESS' ? '成功' : (lastRun(p.id)?.status ?? '—') }}</b><span>最近部署</span></div>
           </div>
           <div class="proj__go">
+            <Button variant="secondary" size='sm' :disabled="bulkBusy" @click.stop="openProjectBulk(p)">⚡ 一键部署</Button>
             <Button variant="destructive" size='sm' :disabled="deletingId===p.id" @click.stop="deleteProject(p)">{{ deletingId===p.id ? '删除中…' : '删除' }}</Button>
             <Button variant="secondary" size='sm' @click.stop="router.push(`/projects/${p.id}`)">进入</Button>
           </div>

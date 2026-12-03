@@ -14,7 +14,8 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { api } from '../lib/api'
 
 const store = useAppStore(); const router = useRouter(); const ask = useConfirmStore()
-const projectFilter = ref(''); const targetFilter = ref(''); const envFilter = ref('')
+const projectFilter = ref('__all__'); const targetFilter = ref('__all__'); const envFilter = ref('__all__')
+const filtering = computed(() => projectFilter.value !== '__all__' || targetFilter.value !== '__all__' || envFilter.value !== '__all__')
 const selected = ref<string[]>([])
 const confirmRollback = ref<{ releaseId:string; targetId:string }|null>(null)
 
@@ -32,9 +33,9 @@ const envOptions = computed(() => {
 })
 const rows = computed(() => store.releases.filter(r => {
   const env = store.targetById[r.targetId]?.envTag || ''
-  return (!projectFilter.value || r.projectId === projectFilter.value) &&
-         (!targetFilter.value || r.targetId === targetFilter.value) &&
-         (!envFilter.value || env === envFilter.value)
+  return (projectFilter.value === '__all__' || r.projectId === projectFilter.value) &&
+         (targetFilter.value === '__all__' || r.targetId === targetFilter.value) &&
+         (envFilter.value === '__all__' || env === envFilter.value)
 }))
 const totalBytes = computed(() => store.releases.reduce((a,r)=>a+r.sizeBytes,0))
 function pName(id:string){ return store.projectById[id]?.name || id }
@@ -88,27 +89,27 @@ async function deleteSelected() {
           <div class="card__title">全部版本</div>
           <div class="row row--gap">
             <Select v-model="projectFilter">
-  <SelectTrigger class="w-full" style="width:140px;height:28px;font-size:var(--t-sm)"><SelectValue placeholder="" /></SelectTrigger>
+  <SelectTrigger class="w-full" style="width:140px;height:28px;font-size:var(--t-sm)"><SelectValue placeholder="全部项目" /></SelectTrigger>
   <SelectContent>
-      <SelectItem value="">全部项目</SelectItem>
+      <SelectItem value="__all__">全部项目</SelectItem>
       <SelectItem v-for="p in store.projects" :key="p.id" :value="p.id">{{ p.name }}</SelectItem>
   </SelectContent>
 </Select>
             <Select v-model="targetFilter">
-  <SelectTrigger class="w-full" style="width:160px;height:28px;font-size:var(--t-sm)"><SelectValue placeholder="" /></SelectTrigger>
+  <SelectTrigger class="w-full" style="width:160px;height:28px;font-size:var(--t-sm)"><SelectValue placeholder="全部目标" /></SelectTrigger>
   <SelectContent>
-      <SelectItem value="">全部目标</SelectItem>
+      <SelectItem value="__all__">全部目标</SelectItem>
       <SelectItem v-for="t in store.targets" :key="t.id" :value="t.id">{{ t.name }}</SelectItem>
   </SelectContent>
 </Select>
             <Select v-model="envFilter">
-  <SelectTrigger class="w-full" style="width:110px;height:28px;font-size:var(--t-sm)"><SelectValue placeholder="" /></SelectTrigger>
+  <SelectTrigger class="w-full" style="width:110px;height:28px;font-size:var(--t-sm)"><SelectValue placeholder="全部环境" /></SelectTrigger>
   <SelectContent>
-      <SelectItem value="">全部环境</SelectItem>
+      <SelectItem value="__all__">全部环境</SelectItem>
       <SelectItem v-for="e in envOptions" :key="e" :value="e">{{ envLabel(e) }}</SelectItem>
   </SelectContent>
 </Select>
-            <Button variant="ghost" size='sm' v-if="projectFilter || targetFilter || envFilter" @click="projectFilter='';targetFilter='';envFilter=''">清除筛选</Button>
+            <Button variant="ghost" size='sm' v-if="filtering" @click="projectFilter='__all__';targetFilter='__all__';envFilter='__all__'">清除筛选</Button>
           </div>
         </div>
         <div style="overflow:auto">

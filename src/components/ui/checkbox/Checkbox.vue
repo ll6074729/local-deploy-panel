@@ -20,7 +20,7 @@ const delegatedProps = useForwardPropsEmits(props, emits)
     v-bind="delegatedProps"
     style="width:16px;height:16px;border:1px solid var(--border-strong);border-radius:4px;background:var(--bg-surface);flex:none"
     :class="cn(
-      'peer inline-flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50',
+      'peer inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50',
       props.class,
     )"
   >
