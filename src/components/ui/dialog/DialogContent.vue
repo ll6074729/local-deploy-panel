@@ -5,10 +5,10 @@ import {
   DialogContent,
   type DialogContentEmits,
   type DialogContentProps,
-  DialogOverlay,
   DialogPortal,
   useForwardPropsEmits,
 } from 'reka-ui'
+import DialogOverlay from './DialogOverlay.vue'
 import { X } from 'lucide-vue-next'
 import { computed, type HTMLAttributes } from 'vue'
 

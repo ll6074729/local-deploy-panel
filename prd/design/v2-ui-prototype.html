@@ -1,0 +1,876 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>LDP 2.0 · 精密工作台 · 界面原型</title>
+<style>
+/* ============================================================
+   LDP 2.0 — Instrument Workbench
+   暖纸浅色优先 / 深色夜班双主题 / 状态字形 / 仪器刻度
+   ============================================================ */
+*,*::before,*::after { box-sizing:border-box; }
+[hidden] { display:none !important; }
+
+:root {
+  --font-ui: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  --font-mono: "SF Mono", "JetBrains Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+  --s1:4px; --s2:8px; --s3:12px; --s4:16px; --s5:20px; --s6:24px; --s7:32px; --s8:40px; --s9:48px; --s10:64px;
+  --r1:4px; --r2:7px; --r3:10px; --r4:14px;
+  --ease: cubic-bezier(.22,1,.36,1);
+  --dur:160ms;
+}
+:root, [data-theme="light"] {
+  --bg:#F3F2EC; --surface:#FFFFFF; --surface-2:#F9F8F3; --inset:#EEEDE6;
+  --line:#DEDCD2; --line-2:#CBC8BB; --ink:#1B201C; --ink-2:#57605A; --ink-3:#8B938C;
+  --brand:#2E4C8F; --brand-ink:#FFFFFF; --brand-soft:#E9EEF9;
+  --ok:#1E7A56; --ok-soft:#E5F2EC; --warn:#A36A12; --warn-soft:#FAF0DC;
+  --bad:#BC3B2D; --bad-soft:#FAEAE7; --info:#4A5A6B; --info-soft:#EDF0F3;
+  --shadow:0 18px 50px -24px rgba(28,32,28,.42);
+}
+[data-theme="dark"] {
+  --bg:#15181B; --surface:#1D2125; --surface-2:#22272C; --inset:#12161A;
+  --line:#343B41; --line-2:#4B555D; --ink:#ECEEE9; --ink-2:#AFB7B1; --ink-3:#818B85;
+  --brand:#9BB5F5; --brand-ink:#111826; --brand-soft:#24304D;
+  --ok:#5BD3A0; --ok-soft:#17382E; --warn:#E8B85E; --warn-soft:#3B2E17;
+  --bad:#FF8172; --bad-soft:#40211D; --info:#9AA9B8; --info-soft:#27313B;
+  --shadow:0 18px 50px -24px rgba(0,0,0,.7);
+}
+
+html,body { height:100%; }
+body {
+  margin:0; padding:20px; background:var(--bg); color:var(--ink);
+  font-family:var(--font-ui); font-size:13px; line-height:1.5;
+  -webkit-font-smoothing:antialiased; font-kerning:normal;
+}
+.sprite { position:absolute; width:0; height:0; overflow:hidden; }
+svg.i { width:16px; height:16px; flex:none; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; }
+:focus-visible { outline:2px solid var(--brand); outline-offset:2px; }
+
+/* ---------- 桌面外壳 ---------- */
+.desktop {
+  width:100%; max-width:1560px; height:calc(100vh - 40px); min-height:640px;
+  margin:0 auto; display:flex; flex-direction:column;
+  background:var(--surface); border:1px solid var(--line-2); border-radius:var(--r4);
+  overflow:hidden; box-shadow:var(--shadow);
+}
+.windowbar {
+  height:36px; flex:none; display:flex; align-items:center; gap:12px; padding:0 14px;
+  background:var(--surface-2); border-bottom:1px solid var(--line); user-select:none;
+}
+.lights { display:flex; gap:6px; }
+.lights i { width:10px; height:10px; border-radius:50%; display:block; background:var(--line-2); }
+.lights i:nth-child(1){ background:#C86A57; } .lights i:nth-child(2){ background:#C9A24B; } .lights i:nth-child(3){ background:#5C9A72; }
+.windowbar__title { flex:1; text-align:center; font:500 11px var(--font-mono); letter-spacing:.04em; color:var(--ink-3); }
+.windowbar__right { display:flex; align-items:center; gap:10px; font:500 10.5px var(--font-mono); color:var(--ink-3); }
+
+.shell { flex:1; display:flex; min-height:0; }
+
+/* ---------- 侧栏 ---------- */
+.sidebar { width:224px; flex:none; background:var(--surface-2); border-right:1px solid var(--line); display:flex; flex-direction:column; min-height:0; }
+.brand { display:flex; align-items:center; gap:10px; padding:18px 16px 14px; }
+.brand__mark { width:28px; height:28px; flex:none; display:grid; place-items:center; border-radius:var(--r2); background:var(--brand); color:var(--brand-ink); font:700 11px var(--font-mono); letter-spacing:-.04em; }
+.brand__name { font-size:13.5px; font-weight:700; letter-spacing:-.02em; line-height:1.2; }
+.brand__meta { font:500 9.5px var(--font-mono); color:var(--ink-3); letter-spacing:.06em; }
+.nav { padding:0 10px; }
+.nav__label { font:600 9.5px var(--font-mono); letter-spacing:.14em; text-transform:uppercase; color:var(--ink-3); padding:14px 8px 6px; }
+.nav-item {
+  display:flex; align-items:center; gap:10px; width:100%; height:36px; padding:0 10px;
+  border:0; border-radius:var(--r2); background:transparent; color:var(--ink-2);
+  font:500 12.5px var(--font-ui); text-align:left; cursor:pointer; position:relative;
+  transition:background var(--dur) var(--ease),color var(--dur) var(--ease);
+}
+.nav-item:hover { background:var(--bg); color:var(--ink); }
+.nav-item.is-active { background:var(--surface); color:var(--ink); font-weight:700; box-shadow:inset 0 0 0 1px var(--line); }
+.nav-item.is-active::before { content:""; position:absolute; left:-10px; top:8px; bottom:8px; width:3px; border-radius:0 3px 3px 0; background:var(--brand); }
+.nav-item__count { margin-left:auto; font:600 10px var(--font-mono); color:var(--ink-3); }
+.sidebar__foot { margin-top:auto; padding:12px; border-top:1px solid var(--line); display:grid; gap:10px; }
+.daemon { display:flex; align-items:center; gap:9px; padding:9px 11px; border:1px solid var(--line); border-radius:var(--r2); background:var(--surface); }
+.dot { width:7px; height:7px; border-radius:50%; background:var(--ok); flex:none; box-shadow:0 0 0 3px var(--ok-soft); }
+.dot--warn { background:var(--warn); box-shadow:0 0 0 3px var(--warn-soft); }
+.daemon b { font-size:11.5px; font-weight:600; }
+.daemon span { display:block; font:500 9.5px var(--font-mono); color:var(--ink-3); }
+.privacy { font:500 10px/1.5 var(--font-mono); color:var(--ink-3); padding:0 4px; }
+
+/* ---------- 工作区 ---------- */
+.workspace { flex:1; min-width:0; display:flex; flex-direction:column; background:var(--bg); }
+.topbar { height:56px; flex:none; display:flex; align-items:center; justify-content:space-between; gap:16px; padding:0 28px; background:var(--surface); border-bottom:1px solid var(--line); }
+.crumb { display:flex; align-items:center; gap:8px; font-size:11.5px; color:var(--ink-3); min-width:0; }
+.crumb b { color:var(--ink); font-weight:600; }
+.crumb svg { width:12px; height:12px; }
+.topbar__tools { display:flex; align-items:center; gap:8px; }
+.searchbox { display:flex; align-items:center; gap:8px; height:32px; width:220px; padding:0 10px; border:1px solid var(--line-2); border-radius:var(--r2); background:var(--surface-2); color:var(--ink-3); }
+.searchbox svg { width:14px; height:14px; }
+.searchbox input { flex:1; min-width:0; border:0; outline:0; background:transparent; color:var(--ink); font:500 12px var(--font-ui); }
+.searchbox input::placeholder { color:var(--ink-3); }
+.kbd { font:600 9.5px var(--font-mono); border:1px solid var(--line-2); border-radius:3px; padding:1px 4px; color:var(--ink-3); background:var(--surface); }
+.icon-btn { width:32px; height:32px; display:grid; place-items:center; border:1px solid transparent; border-radius:var(--r2); background:transparent; color:var(--ink-2); cursor:pointer; }
+.icon-btn:hover { background:var(--surface-2); border-color:var(--line); color:var(--ink); }
+.icon-btn svg { width:16px; height:16px; }
+.views { flex:1; min-height:0; overflow:auto; }
+.view { display:none; padding:26px 28px 40px; }
+.view.is-active { display:block; animation:rise .34s var(--ease) both; }
+@keyframes rise { from { opacity:0; transform:translateY(5px); } to { opacity:1; transform:none; } }
+
+/* ---------- 通用件 ---------- */
+.view-head { display:flex; justify-content:space-between; align-items:flex-end; gap:24px; margin-bottom:18px; }
+.eyebrow { font:600 10px/1 var(--font-mono); letter-spacing:.14em; text-transform:uppercase; color:var(--ink-3); }
+.view-title { font-size:27px; font-weight:700; letter-spacing:-.038em; line-height:1.1; margin:10px 0 6px; }
+.view-sub { font-size:12.5px; color:var(--ink-2); margin:0; }
+.view-head__actions { display:flex; align-items:center; gap:8px; flex:none; }
+.btn { display:inline-flex; align-items:center; justify-content:center; gap:7px; height:34px; padding:0 13px; border:1px solid var(--line-2); border-radius:var(--r2); background:var(--surface); color:var(--ink); font:600 12px var(--font-ui); cursor:pointer; white-space:nowrap; transition:border-color var(--dur) var(--ease),transform var(--dur) var(--ease),background var(--dur) var(--ease); }
+.btn:hover { border-color:var(--ink-3); transform:translateY(-1px); }
+.btn:active { transform:none; }
+.btn svg { width:14px; height:14px; }
+.btn--primary { background:var(--brand); border-color:var(--brand); color:var(--brand-ink); }
+.btn--primary:hover { border-color:var(--brand); background:color-mix(in srgb,var(--brand) 88%,var(--ink)); }
+.btn--danger { color:var(--bad); border-color:color-mix(in srgb,var(--bad) 45%,var(--line)); background:var(--bad-soft); font-weight:700; }
+.btn--ghost { background:transparent; border-color:transparent; color:var(--ink-2); }
+.btn--ghost:hover { background:var(--surface-2); }
+.btn--sm { height:28px; padding:0 10px; font-size:11.5px; }
+.btn--sm svg { width:13px; height:13px; }
+
+.ticks { height:5px; background:repeating-linear-gradient(90deg,var(--line-2) 0 1px,transparent 1px 9px); border-bottom:1px solid var(--line); opacity:.65; margin-bottom:18px; }
+.panel { background:var(--surface); border:1px solid var(--line); border-radius:var(--r3); }
+.panel__head { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:13px 17px; border-bottom:1px solid var(--line); }
+.panel__title { font-size:13px; font-weight:700; letter-spacing:-.01em; }
+.panel__hint { font:500 10px var(--font-mono); color:var(--ink-3); }
+.panel__body { padding:16px 17px; }
+.grid-2 { display:grid; grid-template-columns:minmax(0,1.65fr) minmax(280px,1fr); gap:14px; align-items:start; }
+.section-head { display:flex; align-items:baseline; justify-content:space-between; gap:12px; margin:24px 0 12px; }
+.section-head h2 { margin:0; font-size:14px; font-weight:700; letter-spacing:-.015em; }
+.section-head span { font:500 10.5px var(--font-mono); color:var(--ink-3); }
+.mono { font-family:var(--font-mono); font-variant-numeric:tabular-nums; }
+.muted { color:var(--ink-3); }
+
+.status { display:inline-flex; align-items:center; gap:6px; height:22px; padding:0 8px; border-radius:var(--r1); font:600 11px var(--font-ui); border:1px solid transparent; white-space:nowrap; }
+.status::before { content:attr(data-g); font-family:var(--font-mono); font-size:11px; font-weight:700; }
+.status--ok { color:var(--ok); background:var(--ok-soft); border-color:color-mix(in srgb,var(--ok) 26%,transparent); }
+.status--bad { color:var(--bad); background:var(--bad-soft); border-color:color-mix(in srgb,var(--bad) 26%,transparent); }
+.status--warn { color:var(--warn); background:var(--warn-soft); border-color:color-mix(in srgb,var(--warn) 26%,transparent); }
+.status--info { color:var(--info); background:var(--info-soft); border-color:color-mix(in srgb,var(--info) 24%,transparent); }
+.status--idle { color:var(--ink-3); background:var(--surface-2); border-color:var(--line); }
+
+.notice { display:flex; align-items:center; gap:10px; padding:10px 14px; border:1px solid var(--line-2); border-left:3px solid var(--brand); border-radius:var(--r2); background:var(--surface-2); font-size:11.5px; color:var(--ink-2); }
+.notice svg { width:15px; height:15px; color:var(--brand); flex:none; }
+.notice--warn { border-left-color:var(--warn); background:var(--warn-soft); }
+.notice--warn svg { color:var(--warn); }
+.notice button { margin-left:auto; }
+
+/* ---------- 总览 ---------- */
+.hero { display:grid; grid-template-columns:minmax(0,1fr) 268px; gap:16px; align-items:stretch; margin-bottom:18px; }
+.hero__main { border:1px solid var(--line); border-radius:var(--r3); background:var(--surface); padding:22px 24px 20px; position:relative; overflow:hidden; }
+.hero__main::after { content:""; position:absolute; right:-30px; top:-30px; width:180px; height:180px; border:1px solid var(--line); border-radius:50%; opacity:.45; pointer-events:none; }
+.hero__main::before { content:""; position:absolute; right:10px; top:10px; width:110px; height:110px; border:1px solid var(--line); border-radius:50%; opacity:.45; pointer-events:none; }
+.hero h1 { margin:10px 0 6px; font-size:30px; font-weight:700; letter-spacing:-.04em; line-height:1.12; }
+.hero p { margin:0; color:var(--ink-2); font-size:12.5px; }
+.hero__cta { display:flex; gap:8px; margin-top:18px; }
+.hero__live { display:flex; align-items:center; gap:7px; margin-top:18px; font:600 10.5px var(--font-mono); color:var(--ok); }
+.hero__side { border:1px solid var(--line); border-radius:var(--r3); background:var(--surface-2); padding:18px; display:flex; flex-direction:column; gap:14px; }
+.gauge { display:flex; align-items:center; gap:12px; }
+.gauge__ring { width:52px; height:52px; flex:none; border-radius:50%; display:grid; place-items:center; background:conic-gradient(var(--ok) 0 78%,var(--line) 78% 100%); position:relative; }
+.gauge__ring::after { content:""; position:absolute; inset:6px; border-radius:50%; background:var(--surface-2); }
+.gauge__ring span { position:relative; z-index:1; font:700 12px var(--font-mono); }
+.gauge b { display:block; font-size:12px; }
+.gauge small { font:500 10.5px var(--font-mono); color:var(--ink-3); }
+.meter { height:5px; border-radius:3px; background:var(--inset); overflow:hidden; }
+.meter i { display:block; height:100%; background:var(--brand); }
+.meter--warn i { background:var(--warn); }
+.kv { display:flex; justify-content:space-between; gap:10px; font-size:11.5px; }
+.kv span { color:var(--ink-3); }
+.kv b { font:600 11.5px var(--font-mono); }
+
+.stats { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; }
+.stat { background:var(--surface); border:1px solid var(--line); border-radius:var(--r3); padding:15px 17px 13px; position:relative; overflow:hidden; }
+.stat::after { content:""; position:absolute; right:0; top:0; width:30px; height:30px; border-left:1px solid var(--line); border-bottom:1px solid var(--line); border-radius:0 0 0 10px; opacity:.6; }
+.stat__label { font:600 9.5px/1 var(--font-mono); letter-spacing:.12em; text-transform:uppercase; color:var(--ink-3); }
+.stat__value { font-size:31px; font-weight:700; letter-spacing:-.05em; line-height:1; margin:11px 0 7px; font-variant-numeric:tabular-nums; }
+.stat__delta { font-size:11px; color:var(--ink-2); }
+.stat__delta em { font-style:normal; color:var(--ok); font-weight:600; }
+.spark { display:flex; align-items:flex-end; gap:3px; height:20px; margin-top:11px; }
+.spark i { flex:1; min-height:3px; background:var(--brand-soft); border-radius:2px 2px 0 0; }
+.spark i:last-child { background:var(--brand); }
+
+.timeline { list-style:none; margin:0; padding:0; }
+.tl-item { display:grid; grid-template-columns:22px minmax(0,1fr) auto; gap:11px; align-items:start; padding:11px 0; border-bottom:1px solid var(--line); }
+.tl-item:last-child { border-bottom:0; }
+.tl-node { width:22px; height:22px; border-radius:50%; display:grid; place-items:center; font:700 11px var(--font-mono); border:1px solid; }
+.tl-node--ok { color:var(--ok); background:var(--ok-soft); border-color:color-mix(in srgb,var(--ok) 32%,transparent); }
+.tl-node--bad { color:var(--bad); background:var(--bad-soft); border-color:color-mix(in srgb,var(--bad) 32%,transparent); }
+.tl-node--info { color:var(--info); background:var(--info-soft); border-color:color-mix(in srgb,var(--info) 30%,transparent); }
+.tl-main b { font-size:12px; font-weight:650; }
+.tl-main p { margin:2px 0 0; font:500 10.5px var(--font-mono); color:var(--ink-3); }
+.tl-time { font:500 10.5px var(--font-mono); color:var(--ink-3); white-space:nowrap; }
+.todo { display:flex; align-items:flex-start; gap:10px; padding:10px 0; border-bottom:1px solid var(--line); }
+.todo:last-child { border-bottom:0; }
+.todo__g { width:20px; height:20px; flex:none; display:grid; place-items:center; border-radius:var(--r1); background:var(--warn-soft); color:var(--warn); font:700 11px var(--font-mono); }
+.todo b { display:block; font-size:12px; }
+.todo small { font:500 10.5px var(--font-mono); color:var(--ink-3); }
+
+/* ---------- 表格 ---------- */
+.filters { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+.chip { height:28px; padding:0 11px; border:1px solid var(--line-2); border-radius:var(--r2); background:var(--surface); color:var(--ink-2); font:600 11.5px var(--font-ui); cursor:pointer; }
+.chip:hover { color:var(--ink); border-color:var(--ink-3); }
+.chip.is-active { background:var(--ink); border-color:var(--ink); color:var(--bg); }
+.table-wrap { border:1px solid var(--line); border-radius:var(--r3); background:var(--surface); overflow:auto; }
+.table { width:100%; border-collapse:collapse; min-width:760px; }
+.table th { text-align:left; font:600 9.5px var(--font-mono); letter-spacing:.12em; text-transform:uppercase; color:var(--ink-3); padding:10px 14px; border-bottom:1px solid var(--line-2); background:var(--surface-2); white-space:nowrap; }
+.table td { padding:12px 14px; border-bottom:1px solid var(--line); font-size:12px; vertical-align:middle; }
+.table tbody tr:last-child td { border-bottom:0; }
+.table tbody tr:hover { background:var(--surface-2); }
+.table td.right, .table th.right { text-align:right; }
+.cell-main { display:flex; align-items:center; gap:10px; }
+.stack-mark { width:30px; height:30px; flex:none; display:grid; place-items:center; border:1px solid var(--line-2); border-radius:var(--r1); background:var(--surface-2); font:700 9px var(--font-mono); letter-spacing:.02em; }
+.cell-main b { font-size:12.5px; font-weight:650; display:block; }
+.cell-main small { font:500 10.5px var(--font-mono); color:var(--ink-3); }
+.row-actions { display:flex; justify-content:flex-end; gap:6px; }
+
+.flowbar { display:flex; align-items:center; gap:12px; flex-wrap:wrap; padding:11px 14px; margin-bottom:14px; border:1px solid var(--line); border-radius:var(--r3); background:var(--surface-2); font-size:11.5px; color:var(--ink-2); }
+.flowbar b { color:var(--ink); font-weight:650; }
+.flowbar em { font-style:normal; color:var(--line-2); }
+.flowbar button { margin-left:auto; }
+
+/* ---------- 详情 ---------- */
+.detail-grid { display:grid; grid-template-columns:minmax(0,1fr) 300px; gap:14px; align-items:start; }
+.back { display:inline-flex; align-items:center; gap:6px; border:0; background:transparent; color:var(--ink-3); font:600 11px var(--font-ui); cursor:pointer; padding:0; margin-bottom:14px; }
+.back:hover { color:var(--ink); }
+.subtags { display:flex; gap:6px; flex-wrap:wrap; margin:10px 0 16px; }
+.tag { height:22px; display:inline-flex; align-items:center; gap:5px; padding:0 8px; border-radius:var(--r1); border:1px dashed var(--line-2); font:600 10.5px var(--font-mono); color:var(--ink-2); background:var(--surface-2); }
+.tag--solid { border-style:solid; border-color:color-mix(in srgb,var(--brand) 45%,var(--line)); color:var(--brand); background:var(--brand-soft); }
+.tag--ok { border-style:solid; color:var(--ok); border-color:color-mix(in srgb,var(--ok) 40%,var(--line)); background:var(--ok-soft); }
+.field { display:grid; gap:6px; margin-bottom:14px; }
+.field:last-child { margin-bottom:0; }
+.field__label { display:flex; align-items:center; gap:8px; font-size:11.5px; font-weight:600; color:var(--ink-2); }
+.field__value { height:32px; display:flex; align-items:center; justify-content:space-between; gap:8px; padding:0 10px; background:var(--inset); border:1px solid var(--line); border-radius:var(--r2); font:500 11.5px var(--font-mono); overflow:hidden; }
+.field__value span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.field__value em { font:500 10px var(--font-ui); font-style:normal; color:var(--ink-3); flex:none; }
+.target-row { display:flex; align-items:center; gap:10px; padding:11px 12px; border:1px solid var(--line); border-radius:var(--r2); background:var(--surface-2); margin-top:8px; }
+.target-row b { font-size:12px; }
+.target-row small { display:block; font:500 10px var(--font-mono); color:var(--ink-3); margin-top:2px; }
+.target-row__act { margin-left:auto; display:flex; gap:5px; }
+.check { display:flex; align-items:center; gap:8px; padding:7px 0; font-size:11.5px; }
+.check__g { width:18px; height:18px; flex:none; border-radius:50%; display:grid; place-items:center; font:700 10px var(--font-mono); background:var(--ok-soft); color:var(--ok); }
+.check__g--warn { background:var(--warn-soft); color:var(--warn); }
+
+/* ---------- 执行 ---------- */
+.seg { display:flex; padding:3px; gap:2px; border:1px solid var(--line-2); border-radius:var(--r2); background:var(--surface-2); }
+.seg button { height:25px; padding:0 10px; border:0; border-radius:var(--r1); background:transparent; color:var(--ink-3); font:600 11px var(--font-ui); cursor:pointer; }
+.seg button.is-active { background:var(--surface); color:var(--ink); box-shadow:0 0 0 1px var(--line); }
+.run-hero { display:flex; align-items:center; gap:18px; padding:18px 20px; border:1px solid var(--line); border-radius:var(--r3); background:var(--surface); margin-bottom:14px; }
+.run-hero__g { width:46px; height:46px; flex:none; border-radius:50%; display:grid; place-items:center; font:700 20px var(--font-mono); background:var(--brand-soft); color:var(--brand); }
+.run-hero h2 { margin:0 0 3px; font-size:18px; font-weight:700; letter-spacing:-.025em; }
+.run-hero p { margin:0; font:500 11px var(--font-mono); color:var(--ink-3); }
+.run-hero__metrics { margin-left:auto; display:flex; gap:26px; }
+.run-hero__metrics div { text-align:right; }
+.run-hero__metrics b { display:block; font:600 15px var(--font-mono); font-variant-numeric:tabular-nums; }
+.run-hero__metrics small { font:500 9.5px var(--font-mono); color:var(--ink-3); }
+.phases { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; }
+.phase { border:1px solid var(--line); border-radius:var(--r3); background:var(--surface); padding:14px 16px; }
+.phase__top { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.phase__idx { font:600 9.5px var(--font-mono); letter-spacing:.1em; color:var(--ink-3); }
+.phase__glyph { font:700 12px var(--font-mono); color:var(--ink-3); }
+.phase__name { font-size:13px; font-weight:700; margin-top:8px; }
+.phase__desc { font-size:11px; color:var(--ink-2); margin-top:4px; }
+.track { height:3px; border-radius:2px; background:var(--inset); margin-top:12px; overflow:hidden; }
+.track i { display:block; height:100%; background:var(--brand); transition:width .4s var(--ease); }
+.phase[data-state="done"] { border-color:color-mix(in srgb,var(--ok) 35%,var(--line)); }
+.phase[data-state="done"] .phase__glyph { color:var(--ok); }
+.phase[data-state="done"] .track i { background:var(--ok); }
+.phase[data-state="doing"] { border-color:var(--brand); box-shadow:inset 0 0 0 1px var(--brand); }
+.phase[data-state="doing"] .phase__glyph { color:var(--brand); }
+.phase[data-state="failed"] { border-color:color-mix(in srgb,var(--bad) 55%,var(--line)); background:var(--bad-soft); }
+.phase[data-state="failed"] .phase__glyph { color:var(--bad); }
+.phase[data-state="failed"] .track i { background:var(--bad); }
+.phase[data-state="skipped"] { border-style:dashed; opacity:.7; }
+.phase[data-state="todo"] { opacity:.55; }
+.phase[data-state="todo"] .track i { width:0 !important; }
+.nowbar { display:flex; align-items:center; gap:10px; padding:10px 14px; border:1px solid var(--line); border-radius:var(--r2); background:var(--surface-2); font-size:11.5px; margin:12px 0; }
+.nowbar__d { width:8px; height:8px; border-radius:50%; background:var(--brand); flex:none; }
+.nowbar__d--ok { background:var(--ok); } .nowbar__d--bad { background:var(--bad); }
+.nowbar small { margin-left:auto; font:500 10px var(--font-mono); color:var(--ink-3); }
+.detail-toggle { display:flex; align-items:center; gap:8px; width:100%; padding:9px 12px; border:1px solid var(--line); border-radius:var(--r2); background:var(--surface); color:var(--ink-2); font:600 11.5px var(--font-ui); cursor:pointer; text-align:left; }
+.detail-toggle:hover { border-color:var(--line-2); color:var(--ink); }
+.detail-toggle svg { width:12px; height:12px; transition:transform .2s var(--ease); }
+.detail-toggle[aria-expanded="true"] svg { transform:rotate(90deg); }
+.detail-toggle small { margin-left:auto; font:500 10px var(--font-mono); color:var(--ink-3); }
+.steps { list-style:none; margin:8px 0 0; padding:12px 14px; border:1px solid var(--line); border-radius:var(--r2); background:var(--surface); display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:4px 20px; }
+.steps li { display:flex; align-items:center; gap:8px; font-size:11.5px; padding:4px 0; }
+.steps span { width:16px; height:16px; flex:none; display:grid; place-items:center; border-radius:3px; font:700 9px var(--font-mono); color:var(--ok); background:var(--ok-soft); }
+.steps span.skip { color:var(--ink-3); background:var(--surface-2); }
+.log { border:1px solid var(--line); border-radius:var(--r3); overflow:hidden; background:var(--surface); }
+.log__head { display:flex; align-items:center; gap:8px; padding:10px 14px; border-bottom:1px solid var(--line); background:var(--surface-2); }
+.log__head b { font-size:12px; }
+.log__head span { font:500 10px var(--font-mono); color:var(--ink-3); }
+.log__head button { margin-left:auto; }
+.log__body { height:200px; overflow:auto; padding:10px 0 14px; background:var(--inset); font:12px/1.7 var(--font-mono); font-variant-numeric:tabular-nums; }
+.log__line { display:grid; grid-template-columns:36px 62px minmax(0,1fr); gap:12px; padding:0 16px; white-space:pre-wrap; word-break:break-all; }
+.log__no,.log__time { color:var(--ink-3); text-align:right; }
+.log__cmd { color:var(--brand); } .log__ok { color:var(--ok); } .log__warn { color:var(--warn); } .log__err { color:var(--bad); }
+.run-foot { display:flex; align-items:center; justify-content:space-between; gap:16px; margin-top:12px; font:500 10.5px var(--font-mono); color:var(--ink-3); }
+.run-foot b { color:var(--ink-2); font-weight:600; }
+.result { display:none; align-items:center; gap:12px; padding:14px 16px; border:1px solid var(--ok); border-radius:var(--r3); background:var(--ok-soft); margin-bottom:12px; }
+.result.is-on { display:flex; }
+.result.is-bad { border-color:var(--bad); background:var(--bad-soft); }
+.result.is-info { border-color:var(--info); background:var(--info-soft); }
+.result__g { font:700 20px var(--font-mono); color:var(--ok); }
+.result.is-bad .result__g { color:var(--bad); } .result.is-info .result__g { color:var(--info); }
+.result b { font-size:13px; } .result p { margin:2px 0 0; font:500 10.5px var(--font-mono); color:var(--ink-2); }
+
+/* ---------- 服务器 / 版本 ---------- */
+.srv { display:flex; align-items:center; gap:14px; padding:15px 17px; border:1px solid var(--line); border-radius:var(--r3); background:var(--surface); margin-bottom:10px; }
+.srv__main { flex:1; min-width:0; }
+.srv__name { display:flex; align-items:center; gap:8px; font-size:13px; font-weight:700; }
+.srv__meta { font:500 10.5px var(--font-mono); color:var(--ink-3); margin-top:4px; }
+.srv__addr { font:500 11px var(--font-mono); color:var(--ink-2); margin-top:3px; }
+.srv__act { display:flex; gap:6px; flex:none; }
+.refs { display:flex; gap:5px; margin-top:7px; flex-wrap:wrap; }
+.warnbar { display:flex; align-items:center; gap:10px; padding:10px 14px; border:1px solid color-mix(in srgb,var(--warn) 32%,var(--line)); border-radius:var(--r2); background:var(--warn-soft); font-size:11.5px; color:var(--ink-2); margin-bottom:14px; }
+.warnbar b { color:var(--warn); font-weight:700; }
+.checkbox { width:15px; height:15px; accent-color:var(--brand); cursor:pointer; }
+.live-dot { display:inline-block; width:6px; height:6px; border-radius:50%; background:var(--ok); box-shadow:0 0 0 3px var(--ok-soft); margin-right:6px; }
+
+/* ---------- 设置 ---------- */
+.settings-grid { display:grid; grid-template-columns:180px minmax(0,1fr); gap:20px; align-items:start; }
+.set-nav { display:grid; gap:2px; }
+.set-nav button { height:32px; padding:0 10px; border:0; border-radius:var(--r2); background:transparent; color:var(--ink-2); text-align:left; font:500 12px var(--font-ui); cursor:pointer; }
+.set-nav button.is-active { background:var(--surface); color:var(--ink); font-weight:700; box-shadow:inset 0 0 0 1px var(--line); }
+.set-block { padding:18px 20px; border-bottom:1px solid var(--line); }
+.set-block:last-child { border-bottom:0; }
+.set-block h3 { margin:0 0 4px; font-size:13px; font-weight:700; }
+.set-block p { margin:0 0 14px; font-size:11.5px; color:var(--ink-2); max-width:62ch; }
+.set-row { display:flex; align-items:center; justify-content:space-between; gap:16px; padding:9px 0; }
+.set-row b { font-size:12px; font-weight:600; }
+.set-row small { display:block; font:500 10.5px var(--font-mono); color:var(--ink-3); }
+.input { height:32px; width:100px; padding:0 9px; border:1px solid var(--line-2); border-radius:var(--r2); background:var(--inset); color:var(--ink); font:500 12px var(--font-mono); text-align:right; }
+.switch { width:34px; height:19px; border-radius:10px; border:1px solid var(--line-2); background:var(--inset); position:relative; cursor:pointer; flex:none; }
+.switch::after { content:""; position:absolute; width:13px; height:13px; border-radius:50%; background:var(--ink-3); top:2px; left:2px; transition:transform .2s var(--ease),background .2s var(--ease); }
+.switch.is-on { background:var(--brand); border-color:var(--brand); }
+.switch.is-on::after { transform:translateX(15px); background:var(--brand-ink); }
+
+/* ---------- 浮层 ---------- */
+.overlay { position:fixed; inset:0; z-index:60; display:grid; place-items:center; background:rgba(22,25,22,.42); opacity:0; transition:opacity .18s var(--ease); }
+.overlay.is-open { opacity:1; }
+.dialog { width:min(540px,calc(100vw - 32px)); background:var(--surface); border:1px solid var(--line-2); border-radius:var(--r4); box-shadow:0 26px 70px -22px rgba(0,0,0,.45); }
+.dialog__head { padding:18px 20px 14px; border-bottom:1px solid var(--line); }
+.dialog__head h2 { margin:0; font-size:16px; font-weight:700; letter-spacing:-.02em; }
+.dialog__head p { margin:4px 0 0; font-size:11.5px; color:var(--ink-2); }
+.dialog__body { padding:18px 20px; display:grid; gap:14px; }
+.dialog__foot { display:flex; justify-content:flex-end; gap:8px; padding:14px 20px; border-top:1px solid var(--line); background:var(--surface-2); border-radius:0 0 var(--r4) var(--r4); }
+.facts { display:grid; grid-template-columns:repeat(2,1fr); gap:10px 16px; }
+.facts div { display:grid; gap:3px; }
+.facts span { font:600 9.5px var(--font-mono); letter-spacing:.1em; text-transform:uppercase; color:var(--ink-3); }
+.facts b { font:600 12px var(--font-mono); }
+.compare { display:grid; grid-template-columns:1fr 28px 1fr; align-items:center; gap:8px; }
+.compare__card { border:1px solid var(--line); border-radius:var(--r2); padding:11px 12px; background:var(--surface-2); }
+.compare__card.is-target { border-color:var(--brand); background:var(--brand-soft); }
+.compare__card span { font:600 9.5px var(--font-mono); color:var(--ink-3); text-transform:uppercase; letter-spacing:.08em; }
+.compare__card b { display:block; font:700 13px var(--font-mono); margin-top:5px; }
+.compare__card em { display:block; font:500 10px var(--font-mono); font-style:normal; color:var(--ink-3); margin-top:4px; }
+.compare__arrow { text-align:center; color:var(--ink-3); font:700 15px var(--font-mono); }
+.drawer-wrap { position:fixed; inset:0; z-index:60; display:flex; justify-content:flex-end; background:rgba(22,25,22,.42); opacity:0; transition:opacity .2s var(--ease); }
+.drawer-wrap.is-open { opacity:1; }
+.drawer { width:min(452px,100vw); height:100%; background:var(--surface); border-left:1px solid var(--line-2); box-shadow:-20px 0 60px -30px rgba(0,0,0,.5); transform:translateX(100%); transition:transform .26s var(--ease); display:flex; flex-direction:column; }
+.drawer-wrap.is-open .drawer { transform:none; }
+.drawer__head { display:flex; align-items:center; justify-content:space-between; padding:18px 20px; border-bottom:1px solid var(--line); }
+.drawer__head h2 { margin:0; font-size:16px; font-weight:700; }
+.drawer__body { flex:1; overflow:auto; padding:20px; }
+.drawer__foot { padding:14px 20px; border-top:1px solid var(--line); display:flex; justify-content:flex-end; gap:8px; background:var(--surface-2); }
+.toast { position:fixed; right:22px; bottom:22px; z-index:80; display:flex; align-items:center; gap:9px; padding:11px 15px; border:1px solid var(--line-2); border-radius:var(--r2); background:var(--surface); box-shadow:var(--shadow); font-size:12px; transform:translateY(14px); opacity:0; pointer-events:none; transition:all .25s var(--ease); }
+.toast.is-on { transform:none; opacity:1; }
+.toast b { color:var(--ok); font:700 13px var(--font-mono); }
+
+@media (max-width:1180px) {
+  .hero { grid-template-columns:1fr; }
+  .stats { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .grid-2,.detail-grid { grid-template-columns:1fr; }
+  .hero__side { flex-direction:row; flex-wrap:wrap; }
+}
+@media (max-width:820px) {
+  body { padding:0; }
+  .desktop { height:100vh; min-height:0; border:0; border-radius:0; }
+  .sidebar { width:64px; }
+  .brand__name,.brand__meta,.nav__label,.nav-item span,.nav-item__count,.privacy,.daemon div { display:none; }
+  .nav-item { justify-content:center; padding:0; }
+  .nav-item.is-active::before { left:-10px; }
+  .daemon { justify-content:center; }
+  .searchbox { width:150px; }
+  .kbd { display:none; }
+  .view { padding:20px 16px 32px; }
+  .topbar { padding:0 16px; }
+  .settings-grid { grid-template-columns:1fr; }
+  .set-nav { display:flex; overflow:auto; }
+}
+@media (prefers-reduced-motion:reduce) {
+  *,*::before,*::after { animation-duration:.001ms !important; transition-duration:.001ms !important; }
+}
+</style>
+</head>
+<body>
+
+<!-- 图标精灵 -->
+<svg class="sprite" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7h6l2 2h10v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"/></symbol>
+  <symbol id="i-server" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="7" rx="1.5"/><rect x="3" y="13" width="18" height="7" rx="1.5"/><path d="M7 7.5h.01M7 16.5h.01"/></symbol>
+  <symbol id="i-archive" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="4" rx="1"/><path d="M5 8v11a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8M10 12h4"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06-2.83 2.83-.06-.06a1.7 1.7 0 0 0-1.88-.34 1.7 1.7 0 0 0-1.03 1.56V21h-4v-.1A1.7 1.7 0 0 0 8.9 19.4a1.7 1.7 0 0 0-1.88.34l-.06.06-2.83-2.83.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.56-1.03H3v-4h.1A1.7 1.7 0 0 0 4.6 8.9a1.7 1.7 0 0 0-.34-1.88l-.06-.06 2.83-2.83.06.06A1.7 1.7 0 0 0 9 4.63 1.7 1.7 0 0 0 10.03 3.1V3h4v.1A1.7 1.7 0 0 0 15.1 4.6a1.7 1.7 0 0 0 1.88-.34l.06-.06 2.83 2.83-.06.06A1.7 1.7 0 0 0 19.4 9v.1A1.7 1.7 0 0 0 20.9 10.1H21v4h-.1A1.7 1.7 0 0 0 19.4 15Z"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5Z"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></symbol>
+  <symbol id="i-terminal" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3M13 15h4"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></symbol>
+</svg>
+
+<div class="desktop">
+  <div class="windowbar">
+    <div class="lights"><i></i><i></i><i></i></div>
+    <div class="windowbar__title">LOCAL DEPLOY PANEL&nbsp;&nbsp;·&nbsp;&nbsp;2.0 WORKSPACE</div>
+    <div class="windowbar__right"><span class="dot"></span><span>macOS · Apple Silicon</span></div>
+  </div>
+
+  <div class="shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand__mark">LDP</div>
+        <div><div class="brand__name">本地部署面板</div><div class="brand__meta">v2.0.0 · WORKSPACE</div></div>
+      </div>
+      <nav class="nav" aria-label="主导航">
+        <div class="nav__label">Workspace</div>
+        <button class="nav-item is-active" data-view="overview"><svg class="i"><use href="#i-grid"/></svg><span>总览</span></button>
+        <button class="nav-item" data-view="projects"><svg class="i"><use href="#i-folder"/></svg><span>项目</span><em class="nav-item__count">12</em></button>
+        <button class="nav-item" data-view="servers"><svg class="i"><use href="#i-server"/></svg><span>服务器</span><em class="nav-item__count">3</em></button>
+        <button class="nav-item" data-view="releases"><svg class="i"><use href="#i-archive"/></svg><span>版本管理</span></button>
+        <div class="nav__label">System</div>
+        <button class="nav-item" data-view="settings"><svg class="i"><use href="#i-settings"/></svg><span>设置</span></button>
+      </nav>
+      <div class="sidebar__foot">
+        <div class="daemon"><span class="dot"></span><div><b>守护进程运行中</b><span>localhost:7421 · 空闲</span></div></div>
+        <div class="privacy">本机运行 · 数据不外传</div>
+      </div>
+    </aside>
+
+    <main class="workspace">
+      <div class="topbar">
+        <div class="crumb"><span>工作区</span><svg class="i"><use href="#i-chev"/></svg><b id="crumbCurrent">总览</b></div>
+        <div class="topbar__tools">
+          <label class="searchbox"><svg class="i"><use href="#i-search"/></svg><input id="globalSearch" type="search" placeholder="搜索项目、路径…" aria-label="全局搜索"><span class="kbd">⌘K</span></label>
+          <button class="icon-btn" id="themeToggle" aria-label="切换到深色主题" title="切换主题"><svg class="i" id="themeIcon"><use href="#i-moon"/></svg></button>
+          <button class="icon-btn" aria-label="通知"><svg class="i"><use href="#i-bell"/></svg></button>
+        </div>
+      </div>
+
+      <div class="views" id="views">
+
+        <!-- ============ 总览 ============ -->
+        <section class="view is-active" data-view="overview">
+          <div class="hero">
+            <div class="hero__main">
+              <div class="eyebrow">Workspace / Overview</div>
+              <h1>下午好，一切尽在掌握</h1>
+              <p>12 个项目 · 3 台服务器 · 过去 24 小时完成 12 次部署</p>
+              <div class="hero__cta">
+                <button class="btn btn--primary" data-go="projects"><svg class="i"><use href="#i-plus"/></svg>快速部署</button>
+                <button class="btn" data-go="projects">管理项目<svg class="i"><use href="#i-arrow"/></svg></button>
+              </div>
+              <div class="hero__live"><span class="dot"></span>全部系统正常 · 上次检查 2 分钟前</div>
+            </div>
+            <div class="hero__side">
+              <div class="eyebrow">System Health</div>
+              <div class="gauge">
+                <div class="gauge__ring"><span>78%</span></div>
+                <div><b>磁盘水位健康</b><small>238 GB / 305 GB 可用</small></div>
+              </div>
+              <div>
+                <div class="kv" style="margin-bottom:7px"><span>本地构建缓存</span><b>4.2 GB</b></div>
+                <div class="meter"><i style="width:62%"></i></div>
+              </div>
+              <div>
+                <div class="kv" style="margin-bottom:7px"><span>版本保留占用</span><b>18.6 GB</b></div>
+                <div class="meter meter--warn"><i style="width:81%"></i></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="stats">
+            <div class="stat"><div class="stat__label">Projects</div><div class="stat__value">12</div><div class="stat__delta"><em>↑ 2</em> 本月新增</div><div class="spark"><i style="height:35%"></i><i style="height:48%"></i><i style="height:40%"></i><i style="height:65%"></i><i style="height:55%"></i><i style="height:80%"></i><i style="height:100%"></i></div></div>
+            <div class="stat"><div class="stat__label">Deploys Today</div><div class="stat__value">5</div><div class="stat__delta"><em>3 成功</em> · 1 失败 · 1 进行中</div><div class="spark"><i style="height:25%"></i><i style="height:60%"></i><i style="height:40%"></i><i style="height:85%"></i><i style="height:70%"></i><i style="height:55%"></i><i style="height:95%"></i></div></div>
+            <div class="stat"><div class="stat__label">Success Rate</div><div class="stat__value">98.4<span style="font-size:17px">%</span></div><div class="stat__delta">近 30 天 · 共 126 次</div><div class="spark"><i style="height:90%"></i><i style="height:92%"></i><i style="height:88%"></i><i style="height:96%"></i><i style="height:94%"></i><i style="height:91%"></i><i style="height:98%"></i></div></div>
+            <div class="stat"><div class="stat__label">Live Versions</div><div class="stat__value">8</div><div class="stat__delta">覆盖 <span class="mono">6</span> 个部署目标</div><div class="spark"><i style="height:45%"></i><i style="height:45%"></i><i style="height:62%"></i><i style="height:62%"></i><i style="height:78%"></i><i style="height:78%"></i><i style="height:100%"></i></div></div>
+          </div>
+
+          <div class="section-head"><h2>最近动态</h2><span>LIVE ACTIVITY · 过去 24 小时</span></div>
+          <div class="grid-2">
+            <div class="panel">
+              <div class="panel__head"><span class="panel__title">部署动态</span><button class="btn btn--ghost btn--sm" data-go="projects">查看全部<svg class="i"><use href="#i-chev"/></svg></button></div>
+              <div class="panel__body" style="padding-top:4px;padding-bottom:4px">
+                <ul class="timeline">
+                  <li class="tl-item"><div class="tl-node tl-node--ok">✓</div><div class="tl-main"><b>商城前端 <span class="muted mono">→ 生产机 A /shop</span></b><p>v2026.12.03-1421 · 耗时 48s · 24 个文件</p></div><span class="tl-time">14:21</span></li>
+                  <li class="tl-item"><div class="tl-node tl-node--ok">✓</div><div class="tl-main"><b>订单服务 <span class="muted mono">→ 测试机 /order-api</span></b><p>v2026.12.03-1108 · 耗时 1m 12s</p></div><span class="tl-time">11:08</span></li>
+                  <li class="tl-item"><div class="tl-node tl-node--bad">✕</div><div class="tl-main"><b>客户后台 <span class="muted mono">→ 生产机 A /admin</span></b><p>构建失败 · exit 1 · 产物目录不存在</p></div><span class="tl-time">09:42</span></li>
+                  <li class="tl-item"><div class="tl-node tl-node--info">↺</div><div class="tl-main"><b>商城前端 <span class="muted mono">→ 生产机 A /shop</span></b><p>回滚 v2026.12.02-0915 ← v2026.12.03-0830</p></div><span class="tl-time">昨天</span></li>
+                  <li class="tl-item"><div class="tl-node tl-node--ok">✓</div><div class="tl-main"><b>API 网关 <span class="muted mono">→ 测试机 /gateway</span></b><p>v2026.12.02-1740 · 耗时 36s</p></div><span class="tl-time">昨天</span></li>
+                </ul>
+              </div>
+            </div>
+            <div style="display:grid;gap:14px">
+              <div class="panel">
+                <div class="panel__head"><span class="panel__title">待处理</span><span class="status status--warn" data-g="!">2 项</span></div>
+                <div class="panel__body" style="padding-top:4px;padding-bottom:4px">
+                  <div class="todo"><div class="todo__g">!</div><div><b>客户后台构建失败</b><small>查看日志 · 09:42</small></div></div>
+                  <div class="todo"><div class="todo__g">!</div><div><b>测试机凭证待验证</b><small>上次连接 6 天前</small></div></div>
+                </div>
+              </div>
+              <div class="panel">
+                <div class="panel__head"><span class="panel__title">项目健康度</span><span class="panel__hint">3 / 12 需关注</span></div>
+                <div class="panel__body" style="padding-top:6px;padding-bottom:6px">
+                  <div class="kv" style="padding:6px 0"><span>商城前端</span><span class="status status--ok" data-g="✓">正常</span></div>
+                  <div class="kv" style="padding:6px 0"><span>订单服务</span><span class="status status--ok" data-g="✓">正常</span></div>
+                  <div class="kv" style="padding:6px 0"><span>客户后台</span><span class="status status--bad" data-g="✕">失败</span></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ============ 项目 ============ -->
+        <section class="view" data-view="projects">
+          <div class="view-head">
+            <div><div class="eyebrow">Workspace / Projects</div><h1 class="view-title">项目</h1><p class="view-sub">本地项目会被自动识别技术栈与构建方式，你只需确认并添加部署目标。</p></div>
+            <div class="view-head__actions"><button class="btn btn--primary" id="addProject"><svg class="i"><use href="#i-plus"/></svg>新建项目</button></div>
+          </div>
+          <div class="ticks"></div>
+          <div class="flowbar" id="flowbar"><span><b>①</b> 选文件夹</span><em>→</em><span><b>②</b> 填服务器和目录</span><em>→</em><span><b>③</b> 点部署，看三阶段进度</span><button class="btn btn--ghost btn--sm" id="dismissFlow">知道了</button></div>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px;flex-wrap:wrap">
+            <div class="filters"><button class="chip is-active" data-filter="all">全部 <span class="muted mono">6</span></button><button class="chip" data-filter="ok">正常</button><button class="chip" data-filter="bad">失败</button><button class="chip" data-filter="idle">从未部署</button></div>
+            <span class="panel__hint">按最近部署排序</span>
+          </div>
+          <div class="table-wrap">
+            <table class="table">
+              <thead><tr><th>项目</th><th>技术栈</th><th>目标</th><th>上次部署</th><th>当前版本</th><th class="right">操作</th></tr></thead>
+              <tbody id="projectRows">
+                <tr data-status="ok" data-q="商城前端 /Users/demo/shop vue"><td><div class="cell-main"><div class="stack-mark">VUE</div><div><b>商城前端</b><small>/Users/demo/shop</small></div></div></td><td class="mono">Vue 3 · pnpm</td><td class="mono">2</td><td><span class="status status--ok" data-g="✓">成功</span><div class="muted mono" style="font-size:10px;margin-top:4px">14:21 · 48s</div></td><td class="mono">v2026.12.03-1421</td><td><div class="row-actions"><button class="btn btn--sm" data-go="detail">详情</button><button class="btn btn--sm btn--primary" data-go="run">部署</button></div></td></tr>
+                <tr data-status="ok" data-q="订单服务 /Users/demo/order-api node"><td><div class="cell-main"><div class="stack-mark">NODE</div><div><b>订单服务</b><small>/Users/demo/order-api</small></div></div></td><td class="mono">Node 22 · pnpm</td><td class="mono">1</td><td><span class="status status--ok" data-g="✓">成功</span><div class="muted mono" style="font-size:10px;margin-top:4px">11:08 · 1m 12s</div></td><td class="mono">v2026.12.03-1108</td><td><div class="row-actions"><button class="btn btn--sm" data-go="detail">详情</button><button class="btn btn--sm btn--primary" data-go="run">部署</button></div></td></tr>
+                <tr data-status="bad" data-q="客户后台 /Users/demo/admin php"><td><div class="cell-main"><div class="stack-mark">PHP</div><div><b>客户后台</b><small>/Users/demo/admin</small></div></div></td><td class="mono">PHP 8.3 · composer</td><td class="mono">1</td><td><span class="status status--bad" data-g="✕">失败</span><div class="muted mono" style="font-size:10px;margin-top:4px">09:42 · exit 1</div></td><td class="mono">—</td><td><div class="row-actions"><button class="btn btn--sm" data-go="detail">详情</button><button class="btn btn--sm btn--primary" data-go="run">重试</button></div></td></tr>
+                <tr data-status="idle" data-q="API 网关 /Users/demo/gateway java"><td><div class="cell-main"><div class="stack-mark">JAVA</div><div><b>API 网关</b><small>/Users/demo/gateway</small></div></div></td><td class="mono">Java 21 · Gradle</td><td class="mono">1</td><td><span class="status status--idle" data-g="–">从未部署</span></td><td class="mono">—</td><td><div class="row-actions"><button class="btn btn--sm" data-go="detail">详情</button><button class="btn btn--sm btn--primary" data-go="run">部署</button></div></td></tr>
+                <tr data-status="ok" data-q="数据看板 /Users/demo/dashboard vue"><td><div class="cell-main"><div class="stack-mark">VUE</div><div><b>数据看板</b><small>/Users/demo/dashboard</small></div></div></td><td class="mono">Vue 3 · npm</td><td class="mono">2</td><td><span class="status status--ok" data-g="✓">成功</span><div class="muted mono" style="font-size:10px;margin-top:4px">昨天 · 52s</div></td><td class="mono">v2026.12.02-1740</td><td><div class="row-actions"><button class="btn btn--sm" data-go="detail">详情</button><button class="btn btn--sm btn--primary" data-go="run">部署</button></div></td></tr>
+                <tr data-status="idle" data-q="文档站 /Users/demo/docs node"><td><div class="cell-main"><div class="stack-mark">NODE</div><div><b>文档站</b><small>/Users/demo/docs</small></div></div></td><td class="mono">Node 20 · npm</td><td class="mono">0</td><td><span class="status status--idle" data-g="–">未配置目标</span></td><td class="mono">—</td><td><div class="row-actions"><button class="btn btn--sm" data-go="detail">去配置</button></div></td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="run-foot" style="margin-top:14px"><span>共 <b>6</b> 个项目 · 显示 <b id="shownCount">6</b> 个</span><span>全部在本地识别，<b>源码与凭证不上传</b></span></div>
+        </section>
+
+        <!-- ============ 项目详情 ============ -->
+        <section class="view" data-view="detail">
+          <button class="back" data-go="projects"><svg class="i" style="transform:rotate(180deg)"><use href="#i-chev"/></svg>返回项目列表</button>
+          <div class="view-head">
+            <div><div class="eyebrow">Projects / shop-web</div><h1 class="view-title" style="display:flex;align-items:center;gap:12px">商城前端 <span class="status status--ok" data-g="✓">已识别</span></h1><p class="view-sub mono">/Users/demo/shop · monorepo · 3 个子项目</p></div>
+            <div class="view-head__actions"><button class="btn" id="previewCmd"><svg class="i"><use href="#i-terminal"/></svg>预览命令</button><button class="btn btn--primary" id="saveCfg">保存配置</button></div>
+          </div>
+          <div class="ticks"></div>
+          <div class="detail-grid">
+            <div style="display:grid;gap:14px">
+              <div class="panel">
+                <div class="panel__head"><span class="panel__title">子项目构建配置</span><button class="btn btn--ghost btn--sm" id="rescan">重新识别</button></div>
+                <div class="panel__body">
+                  <div class="subtags"><span class="tag tag--solid">VUE&nbsp; shop-web</span><span class="tag">VUE&nbsp; admin-web</span><span class="tag">NODE&nbsp; api</span><span class="muted mono" style="font-size:10px;align-self:center">切换标签编辑对应子项目</span></div>
+                  <div class="notice" style="margin-bottom:16px"><svg class="i"><use href="#i-bell"/></svg>该仓库检测到 3 个子项目，各自独立配置构建命令与产物路径。</div>
+                  <div class="field"><div class="field__label">包管理器 <span class="tag" style="height:18px">系统推断</span></div><div class="field__value"><span>pnpm</span><em>来自 pnpm-lock.yaml</em></div></div>
+                  <div class="field"><div class="field__label">安装命令 <span class="tag" style="height:18px">系统推断</span></div><div class="field__value"><span>pnpm install --frozen-lockfile</span><em>已启用</em></div></div>
+                  <div class="field"><div class="field__label">构建命令 <span class="tag tag--solid" style="height:18px">已自定义 ✎</span></div><div class="field__value"><span>pnpm --filter shop-web build</span><em>来自 package.json scripts</em></div></div>
+                  <div class="field"><div class="field__label">产物路径 <span class="tag" style="height:18px">系统推断</span></div><div class="field__value"><span>apps/shop-web/dist</span><em>扫描命中</em></div></div>
+                </div>
+              </div>
+              <div class="panel">
+                <div class="panel__head"><span class="panel__title">部署目标 <span class="mono muted">2</span></span><button class="btn btn--sm" id="addTarget"><svg class="i"><use href="#i-plus"/></svg>添加目标</button></div>
+                <div class="panel__body" style="padding-top:8px">
+                  <div class="target-row"><div class="stack-mark">A</div><div><b>shop-web / 生产</b><span class="tag tag--ok" style="height:18px;margin-left:6px">生产</span><small>生产机 A · 203.0.113.10:/www/shop</small></div><div class="target-row__act"><button class="btn btn--ghost btn--sm">编辑</button><button class="btn btn--sm btn--primary" data-go="run">部署</button></div></div>
+                  <div class="target-row"><div class="stack-mark">T</div><div><b>shop-web / 测试</b><small>测试机 · 10.0.0.8:/srv/shop</small></div><div class="target-row__act"><button class="btn btn--ghost btn--sm">编辑</button><button class="btn btn--sm" data-go="run">部署</button></div></div>
+                </div>
+              </div>
+            </div>
+            <div style="display:grid;gap:14px">
+              <div class="panel"><div class="panel__head"><span class="panel__title">项目信息</span></div><div class="panel__body" style="padding-top:6px;padding-bottom:6px">
+                <div class="kv" style="padding:8px 0"><span>路径</span><b class="mono" style="max-width:160px;overflow:hidden;text-overflow:ellipsis">/Users/demo/shop</b></div>
+                <div class="kv" style="padding:8px 0"><span>类型</span><b>monorepo</b></div>
+                <div class="kv" style="padding:8px 0"><span>目标数</span><b class="mono">2</b></div>
+              </div></div>
+              <div class="panel"><div class="panel__head"><span class="panel__title">部署体检</span><span class="status status--warn" data-g="!">1 项注意</span></div><div class="panel__body" style="padding-top:6px;padding-bottom:6px">
+                <div class="check"><span class="check__g">✓</span>产物目录存在</div>
+                <div class="check"><span class="check__g">✓</span>构建命令可执行</div>
+                <div class="check"><span class="check__g check__g--warn">!</span>生产目标建议开启回滚目录</div>
+              </div></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ============ 执行 ============ -->
+        <section class="view" data-view="run">
+          <div class="view-head">
+            <div><div class="eyebrow">Deploy / shop-web · 生产机 A</div><h1 class="view-title" style="font-size:22px">部署执行 <span class="status status--info" data-g="↺" id="runTag" hidden>回滚</span></h1><p class="view-sub mono">商城前端 → 生产机 A:/www/shop · 生产环境</p></div>
+            <div class="seg" role="group" aria-label="切换执行状态">
+              <button class="is-active" data-run="running">进行中</button><button data-run="success">成功</button><button data-run="failed">失败</button><button data-run="rollback">回滚</button>
+            </div>
+          </div>
+          <div class="ticks"></div>
+          <div class="result" id="resultCard"><div class="result__g" id="resultGlyph">✓</div><div><b id="resultTitle">部署成功</b><p id="resultDesc">v2026.12.03-1421 已上线 · 线上版本已切换</p></div><button class="btn btn--sm" data-go="releases" style="margin-left:auto">查看版本</button></div>
+          <div class="run-hero">
+            <div class="run-hero__g" id="heroGlyph">↻</div>
+            <div><h2 id="heroTitle">正在部署</h2><p id="heroSub">准备 → 传输 → 上线 · 第 2 阶段进行中</p></div>
+            <div class="run-hero__metrics"><div><b id="metricA">00:32</b><small>已耗时</small></div><div><b id="metricB">2.4 MB/s</b><small>传输速率</small></div><div><b id="metricC">00:16</b><small>预计剩余</small></div></div>
+          </div>
+          <div class="phases">
+            <div class="phase" data-state="done"><div class="phase__top"><span class="phase__idx">PHASE 01</span><span class="phase__glyph">✓</span></div><div class="phase__name">准备</div><div class="phase__desc">本地构建并打包</div><div class="track"><i style="width:100%"></i></div></div>
+            <div class="phase" data-state="doing"><div class="phase__top"><span class="phase__idx">PHASE 02</span><span class="phase__glyph">●</span></div><div class="phase__name">传输</div><div class="phase__desc">备份线上，上传新文件</div><div class="track"><i style="width:64%"></i></div></div>
+            <div class="phase" data-state="todo"><div class="phase__top"><span class="phase__idx">PHASE 03</span><span class="phase__glyph">–</span></div><div class="phase__name">上线</div><div class="phase__desc">切换版本并重启服务</div><div class="track"><i style="width:0"></i></div></div>
+          </div>
+          <div class="nowbar"><span class="nowbar__d" id="nowDot"></span><span id="nowText">正在上传 <span class="mono">24/38</span> 个文件 · <span class="mono">8.6 MB / 13.4 MB</span></span><small id="nowHint">线上仍是旧版本，不影响访问</small></div>
+          <button class="detail-toggle" id="detailToggle" aria-expanded="false" aria-controls="stepBox"><svg class="i"><use href="#i-chev"/></svg>查看执行细节（8 步）<small>展开不挤压日志区</small></button>
+          <ol class="steps" id="stepBox" hidden>
+            <li><span>✓</span>读取构建配置</li><li><span>✓</span>执行 pnpm install</li><li><span>✓</span>执行构建命令</li><li><span>✓</span>校验产物目录</li><li><span>✓</span>备份线上版本</li><li><span>✓</span>上传文件</li><li><span class="skip">–</span>切换版本目录</li><li><span class="skip">–</span>重启服务</li>
+          </ol>
+          <div class="log" style="margin-top:12px">
+            <div class="log__head"><svg class="i"><use href="#i-terminal"/></svg><b>技术日志</b><span>实时事件流 · 4 行</span><button class="btn btn--ghost btn--sm" id="copyLog">复制</button></div>
+            <div class="log__body" id="logBody">
+              <div class="log__line"><span class="log__no">1</span><span class="log__time">15:31:21</span><span><span class="log__cmd">node</span> v22.14.0 / pnpm 10.4.1 / cwd 可用</span></div>
+              <div class="log__line"><span class="log__no">2</span><span class="log__time">15:31:22</span><span><span class="log__cmd">pnpm</span> exec vite build --mode production…</span></div>
+              <div class="log__line"><span class="log__no">3</span><span class="log__time">15:31:49</span><span><span class="log__ok">✓</span> dist/assets/index-Bk9pQ.js 148.20 kB │ gzip: 48.11 kB</span></div>
+              <div class="log__line"><span class="log__no">4</span><span class="log__time">15:31:50</span><span><span class="log__ok">✓</span> PM2 process restarted: shop (pid 18402)</span></div>
+            </div>
+          </div>
+          <div class="run-foot"><span>目标 <b>/www/shop</b> · <b>回滚目录模式</b></span><span><b id="footHint">线上仍是旧版本，不影响访问</b> · <span id="footState">进行中</span></span></div>
+        </section>
+
+        <!-- ============ 服务器 ============ -->
+        <section class="view" data-view="servers">
+          <div class="view-head"><div><div class="eyebrow">Workspace / Servers</div><h1 class="view-title">服务器</h1><p class="view-sub">地址与凭证只在这里配置一次；部署目标只引用服务器与远端目录。</p></div><div class="view-head__actions"><button class="btn btn--primary" id="addServer"><svg class="i"><use href="#i-plus"/></svg>添加服务器</button></div></div>
+          <div class="ticks"></div>
+          <div class="notice" style="margin-bottom:14px"><svg class="i"><use href="#i-bell"/></svg>凭证保存在本机钥匙串，不写入项目文件，也不会随部署内容上传。</div>
+          <div class="srv"><div class="srv__main"><div class="srv__name">生产机 A <span class="status status--ok" data-g="✓">已连接</span></div><div class="srv__addr">203.0.113.10:22</div><div class="srv__meta">deploy · 密钥认证 · 指纹 SHA256:9f2a…c81d · 2 分钟前测试</div><div class="refs"><span class="tag">商城前端 / 生产</span><span class="tag">客户后台 / 生产</span></div></div><div class="srv__act"><button class="btn btn--sm">测试连接</button><button class="btn btn--sm">编辑</button><button class="btn btn--sm btn--danger" disabled>删除</button></div></div>
+          <div class="srv"><div class="srv__main"><div class="srv__name">测试机 <span class="status status--warn" data-g="!">待验证</span></div><div class="srv__addr">10.0.0.8:22</div><div class="srv__meta">deploy · 密码认证 · 上次测试 6 天前</div><div class="refs"><span class="tag">订单服务 / 测试</span></div></div><div class="srv__act"><button class="btn btn--sm">测试连接</button><button class="btn btn--sm">编辑</button><button class="btn btn--sm btn--danger" disabled>删除</button></div></div>
+          <div class="srv"><div class="srv__main"><div class="srv__name">旧备份机 <span class="status status--idle" data-g="–">未验证</span></div><div class="srv__addr">192.168.1.40:22</div><div class="srv__meta">root · 密钥认证 · 无引用</div></div><div class="srv__act"><button class="btn btn--sm">测试连接</button><button class="btn btn--sm">编辑</button><button class="btn btn--sm btn--danger">删除</button></div></div>
+        </section>
+
+        <!-- ============ 版本管理 ============ -->
+        <section class="view" data-view="releases">
+          <div class="view-head"><div><div class="eyebrow">Workspace / Releases</div><h1 class="view-title">版本管理</h1><p class="view-sub">历史版本保存在远端回滚目录；文件缺失的版本不可回滚。</p></div><div class="view-head__actions"><button class="btn" id="cleanReleases">清理旧版本</button></div></div>
+          <div class="ticks"></div>
+          <div class="warnbar"><b>!</b><span>版本保留占用 <span class="mono">18.6 GB</span>，接近建议阈值 <span class="mono">20 GB</span>。可调整保留数量或清理已被替换的版本。</span><button class="btn btn--sm" data-go="settings" style="margin-left:auto">去设置</button></div>
+          <div class="table-wrap">
+            <table class="table">
+              <thead><tr><th style="width:34px"></th><th>版本</th><th>项目 / 目标</th><th>状态</th><th>大小</th><th>部署时间</th><th class="right">操作</th></tr></thead>
+              <tbody>
+                <tr><td><input class="checkbox" type="checkbox" aria-label="选择版本"></td><td class="mono">v2026.12.03-1421</td><td><b style="font-size:12px">商城前端</b><div class="muted mono" style="font-size:10px">生产机 A:/www/shop</div></td><td><span class="status status--ok" data-g="✓"><span class="live-dot"></span>当前线上</span></td><td class="mono">4.8 MB</td><td class="mono">今天 14:21</td><td><div class="row-actions"><button class="btn btn--sm" disabled>回滚</button></div></td></tr>
+                <tr><td><input class="checkbox" type="checkbox" aria-label="选择版本"></td><td class="mono">v2026.12.03-0830</td><td><b style="font-size:12px">商城前端</b><div class="muted mono" style="font-size:10px">生产机 A:/www/shop</div></td><td><span class="status status--idle" data-g="–">已被替换</span></td><td class="mono">4.7 MB</td><td class="mono">今天 08:30</td><td><div class="row-actions"><button class="btn btn--sm" data-rollback="v2026.12.03-0830" data-target="生产机 A:/www/shop">回滚至该版本</button></div></td></tr>
+                <tr><td><input class="checkbox" type="checkbox" aria-label="选择版本"></td><td class="mono">v2026.12.03-1108</td><td><b style="font-size:12px">订单服务</b><div class="muted mono" style="font-size:10px">测试机:/order-api</div></td><td><span class="status status--ok" data-g="✓"><span class="live-dot"></span>当前线上</span></td><td class="mono">12.1 MB</td><td class="mono">今天 11:08</td><td><div class="row-actions"><button class="btn btn--sm" disabled>回滚</button></div></td></tr>
+                <tr><td><input class="checkbox" type="checkbox" aria-label="选择版本"></td><td class="mono">v2026.12.02-1740</td><td><b style="font-size:12px">API 网关</b><div class="muted mono" style="font-size:10px">测试机:/gateway</div></td><td><span class="status status--info" data-g="↺">曾用于回滚</span></td><td class="mono">34.2 MB</td><td class="mono">昨天 17:40</td><td><div class="row-actions"><button class="btn btn--sm" data-rollback="v2026.12.02-1740" data-target="测试机:/gateway">回滚至该版本</button></div></td></tr>
+                <tr><td><input class="checkbox" type="checkbox" aria-label="选择版本"></td><td class="mono">v2026.11.28-0902</td><td><b style="font-size:12px">客户后台</b><div class="muted mono" style="font-size:10px">生产机 A:/admin</div></td><td><span class="status status--bad" data-g="✕">文件缺失</span></td><td class="mono">—</td><td class="mono">11-28 09:02</td><td><div class="row-actions"><button class="btn btn--sm" disabled>不可回滚</button></div></td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- ============ 设置 ============ -->
+        <section class="view" data-view="settings">
+          <div class="view-head"><div><div class="eyebrow">System / Settings</div><h1 class="view-title">设置</h1><p class="view-sub">所有配置保存在本机；修改立即生效，无需重启应用。</p></div></div>
+          <div class="ticks"></div>
+          <div class="settings-grid">
+            <div class="set-nav"><button class="is-active">通用</button><button>日志</button><button>诊断</button><button>关于</button></div>
+            <div class="panel">
+              <div class="set-block"><h3>版本保留</h3><p>每个部署目标保留的历史版本数量。超出后按时间从旧到新自动清理。</p><div class="set-row"><div><b>保留版本数</b><small>默认 3 · 范围 1–20</small></div><input class="input" type="number" value="3" min="1" max="20" aria-label="保留版本数"></div><div class="set-row"><div><b>保留回滚目录</b><small>部署前备份线上目录，回滚时按目录切换</small></div><button class="switch is-on" role="switch" aria-checked="true" aria-label="保留回滚目录"></button></div></div>
+              <div class="set-block"><h3>日志</h3><p>日志仅存本机，可导出为文本文件。</p><div class="set-row"><div><b>保留最近日志</b><small>按部署任务归档</small></div><input class="input" type="number" value="30" aria-label="保留日志天数"></div><div class="set-row"><div><b>自动滚动到最新</b><small>上滚查看历史时自动暂停</small></div><button class="switch is-on" role="switch" aria-checked="true" aria-label="自动滚动到最新"></button></div></div>
+              <div class="set-block"><h3>隐私</h3><p>本项目不会上传源码、路径或服务器凭证。</p><div class="set-row"><div><b>匿名使用统计</b><small>仅记录功能使用次数，不含路径与内容</small></div><button class="switch" role="switch" aria-checked="false" aria-label="匿名使用统计"></button></div></div>
+              <div class="set-block"><h3>诊断信息</h3><div class="kv" style="padding:6px 0"><span>应用版本</span><b>2.0.0 (build 20261203)</b></div><div class="kv" style="padding:6px 0"><span>运行时</span><b>Tauri 2 · Vue 3</b></div><div class="kv" style="padding:6px 0"><span>本机系统</span><b>macOS · Apple Silicon</b></div></div>
+            </div>
+          </div>
+        </section>
+
+      </div>
+    </main>
+  </div>
+</div>
+
+<!-- 回滚确认 -->
+<div class="overlay" id="rollbackDialog" hidden role="dialog" aria-modal="true" aria-labelledby="rbTitle">
+  <div class="dialog">
+    <div class="dialog__head"><h2 id="rbTitle">确认回滚</h2><p>回滚会立即改变线上版本，请核对以下信息。</p></div>
+    <div class="dialog__body">
+      <div class="facts"><div><span>项目</span><b>商城前端</b></div><div><span>目标</span><b id="rbTarget">生产机 A:/www/shop</b></div><div><span>服务器</span><b>生产机 A · 203.0.113.10</b></div><div><span>远端目录</span><b>/www/shop</b></div></div>
+      <div class="compare"><div class="compare__card"><span>现在线上</span><b>v2026.12.03-1421</b><em>今天 14:21 · 4.8 MB</em></div><div class="compare__arrow">→</div><div class="compare__card is-target"><span>回滚至</span><b id="rbVersion">v2026.12.03-0830</b><em>今天 08:30 · 4.7 MB</em></div></div>
+      <div class="notice notice--warn"><svg class="i"><use href="#i-bell"/></svg>将执行：校验文件 → 备份当前版本 → 切换目录 → 重启服务。回滚过程不影响其他目标。</div>
+    </div>
+    <div class="dialog__foot"><button class="btn" data-close="rollbackDialog" data-autofocus>取消</button><button class="btn btn--danger" id="confirmRollback">确认回滚至该版本</button></div>
+  </div>
+</div>
+
+<!-- 添加服务器抽屉 -->
+<div class="drawer-wrap" id="serverDrawer" hidden role="dialog" aria-modal="true" aria-labelledby="sdTitle">
+  <div class="drawer">
+    <div class="drawer__head"><h2 id="sdTitle">添加服务器</h2><button class="icon-btn" data-close="serverDrawer" aria-label="关闭"><svg class="i"><use href="#i-bell"/></svg></button></div>
+    <div class="drawer__body">
+      <div class="notice" style="margin-bottom:20px"><svg class="i"><use href="#i-bell"/></svg>凭证保存在本机钥匙串，不会写入项目文件。</div>
+      <div class="field"><div class="field__label">服务器名称</div><div class="field__value"><span style="color:var(--ink-3)">例如：生产机 B</span><em>必填</em></div></div>
+      <div class="field"><div class="field__label">地址与端口</div><div class="field__value"><span style="color:var(--ink-3)">host.example.com:22</span><em>必填</em></div></div>
+      <div class="field"><div class="field__label">登录用户</div><div class="field__value"><span style="color:var(--ink-3)">deploy</span><em>必填</em></div></div>
+      <div class="field"><div class="field__label">认证方式</div><div class="field__value"><span>SSH 密钥 · 从本机读取</span><em>可切换</em></div></div>
+      <div class="ticks" style="margin-top:20px"></div>
+      <div class="set-row"><div><b>保存后立即测试连接</b><small>失败时仍会保存，方便稍后重试</small></div><button class="switch is-on" role="switch" aria-checked="true" aria-label="保存后立即测试连接"></button></div>
+    </div>
+    <div class="drawer__foot"><button class="btn" data-close="serverDrawer">取消</button><button class="btn btn--primary" id="saveServer">保存服务器</button></div>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"><b>✓</b><span id="toastText">操作完成</span></div>
+
+<script>
+(function () {
+  'use strict';
+  var $ = function (s, r) { return (r || document).querySelector(s); };
+  var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
+
+  var labels = { overview:'总览', projects:'项目', detail:'项目详情', run:'部署执行', servers:'服务器', releases:'版本管理', settings:'设置' };
+
+  function toast(msg) {
+    $('#toastText').textContent = msg;
+    var t = $('#toast'); t.classList.add('is-on');
+    clearTimeout(toast._t); toast._t = setTimeout(function () { t.classList.remove('is-on'); }, 2600);
+  }
+
+  function setView(name) {
+    if (!labels[name]) return;
+    $$('.view').forEach(function (v) { v.classList.toggle('is-active', v.dataset.view === name); });
+    $$('.nav-item').forEach(function (b) { b.classList.toggle('is-active', b.dataset.view === name); });
+    $('#crumbCurrent').textContent = labels[name];
+    $('#views').scrollTop = 0;
+    try { history.replaceState(null, '', '?page=' + name); } catch (e) {}
+  }
+
+  function setTheme(t) {
+    document.documentElement.setAttribute('data-theme', t);
+    $('#themeIcon use').setAttribute('href', t === 'dark' ? '#i-sun' : '#i-moon');
+    $('#themeToggle').setAttribute('aria-label', t === 'dark' ? '切换到浅色主题' : '切换到深色主题');
+    try { localStorage.setItem('ldp-theme', t); } catch (e) {}
+  }
+
+  function openLayer(id) {
+    var el = $('#' + id); if (!el) return;
+    el.hidden = false;
+    requestAnimationFrame(function () { el.classList.add('is-open'); });
+    var f = el.querySelector('[data-autofocus]'); if (f) f.focus();
+  }
+  function closeLayer(el) {
+    if (!el || el.hidden) return;
+    el.classList.remove('is-open');
+    setTimeout(function () { el.hidden = true; }, 200);
+  }
+
+  // 导航与跳转
+  $$('.nav-item').forEach(function (b) { b.addEventListener('click', function () { setView(b.dataset.view); }); });
+  document.addEventListener('click', function (e) {
+    var go = e.target.closest('[data-go]');
+    if (go) { setView(go.dataset.go); return; }
+    var c = e.target.closest('[data-close]');
+    if (c) { closeLayer($('#' + c.dataset.close)); return; }
+  });
+
+  // 主题
+  var saved = null; try { saved = localStorage.getItem('ldp-theme'); } catch (e) {}
+  setTheme(saved === 'dark' ? 'dark' : 'light');
+  $('#themeToggle').addEventListener('click', function () {
+    setTheme(document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark');
+  });
+
+  // 项目筛选
+  var filter = 'all';
+  function applyFilter() {
+    var q = ($('#globalSearch').value || '').trim().toLowerCase();
+    var n = 0;
+    $$('#projectRows tr').forEach(function (row) {
+      var okStatus = filter === 'all' || row.dataset.status === filter;
+      var okText = !q || row.dataset.q.indexOf(q) >= 0 || (row.textContent || '').toLowerCase().indexOf(q) >= 0;
+      row.hidden = !(okStatus && okText); if (!row.hidden) n++;
+    });
+    $('#shownCount').textContent = n;
+  }
+  $$('.chip').forEach(function (chip) {
+    chip.addEventListener('click', function () {
+      $$('.chip').forEach(function (c) { c.classList.remove('is-active'); });
+      chip.classList.add('is-active'); filter = chip.dataset.filter; applyFilter();
+    });
+  });
+  $('#globalSearch').addEventListener('input', applyFilter);
+  $('#dismissFlow').addEventListener('click', function () { $('#flowbar').hidden = true; });
+
+  // 执行状态切换
+  var runMap = {
+    running: { glyph:'↻', title:'正在部署', sub:'准备 → 传输 → 上线 · 第 2 阶段进行中', phases:['done','doing','todo'], a:'00:32', b:'2.4 MB/s', c:'00:16', now:'正在上传 <span class="mono">24/38</span> 个文件 · <span class="mono">8.6 MB / 13.4 MB</span>', hint:'线上仍是旧版本，不影响访问', foot:'进行中', result:null },
+    success: { glyph:'✓', title:'部署成功', sub:'商城前端 → 生产机 A:/www/shop · 已完成', phases:['done','done','done'], a:'00:48', b:'2.4 MB/s', c:'—', now:'部署完成 · <span class="mono">38/38</span> 个文件已上传', hint:'线上已是新版本 v2026.12.03-1421', foot:'已成功', result:{g:'✓',t:'部署成功',d:'v2026.12.03-1421 已上线 · 线上版本已切换',cls:''} },
+    failed:  { glyph:'✕', title:'部署失败', sub:'准备阶段 · 构建命令返回 exit 1', phases:['failed','todo','todo'], a:'00:19', b:'—', c:'—', now:'构建失败：<span class="mono">pnpm --filter shop-web build</span> 返回 exit 1', hint:'线上版本未被修改，仍可正常访问', foot:'已失败', result:{g:'✕',t:'部署失败 · BUILD_FAILED',d:'可能的原因：产物目录不存在或构建脚本异常 · 线上版本未受影响',cls:'is-bad'} },
+    rollback:{ glyph:'↺', title:'回滚完成', sub:'v2026.12.03-1421 → v2026.12.03-0830', phases:['skipped','done','done'], a:'00:14', b:'—', c:'—', now:'已回滚至 <span class="mono">v2026.12.03-0830</span> · 服务已重启', hint:'当前线上版本为 v2026.12.03-0830', foot:'已回滚', result:{g:'↺',t:'回滚成功',d:'v2026.12.03-1421 → v2026.12.03-0830 · 目标：生产机 A:/www/shop',cls:'is-info'} }
+  };
+  function setRun(state) {
+    var m = runMap[state]; if (!m) return;
+    $$('.seg button').forEach(function (b) { b.classList.toggle('is-active', b.dataset.run === state); });
+    $('#heroGlyph').textContent = m.glyph; $('#heroTitle').textContent = m.title; $('#heroSub').textContent = m.sub;
+    $('#metricA').textContent = m.a; $('#metricB').textContent = m.b; $('#metricC').textContent = m.c;
+    $('#nowText').innerHTML = m.now; $('#nowHint').textContent = m.hint;
+    $('#footHint').textContent = m.hint; $('#footState').textContent = m.foot;
+    $$('.phase').forEach(function (p, i) {
+      p.dataset.state = m.phases[i];
+      var g = p.querySelector('.phase__glyph');
+      g.textContent = m.phases[i] === 'done' ? '✓' : m.phases[i] === 'failed' ? '✕' : m.phases[i] === 'skipped' ? '–' : m.phases[i] === 'doing' ? '●' : '–';
+    });
+    var dot = $('#nowDot'); dot.className = 'nowbar__d' + (state === 'success' || state === 'rollback' ? ' nowbar__d--ok' : state === 'failed' ? ' nowbar__d--bad' : '');
+    $('#runTag').hidden = state !== 'rollback';
+    var rc = $('#resultCard'); rc.className = 'result';
+    if (m.result) { rc.classList.add('is-on'); if (m.result.cls) rc.classList.add(m.result.cls); $('#resultGlyph').textContent = m.result.g; $('#resultTitle').textContent = m.result.t; $('#resultDesc').textContent = m.result.d; }
+  }
+  $$('.seg button').forEach(function (b) { b.addEventListener('click', function () { setRun(b.dataset.run); }); });
+  $('#detailToggle').addEventListener('click', function () {
+    var box = $('#stepBox'), open = box.hasAttribute('hidden');
+    if (open) box.removeAttribute('hidden'); else box.setAttribute('hidden', '');
+    this.setAttribute('aria-expanded', String(open));
+  });
+
+  // 回滚对话框
+  $$('[data-rollback]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      $('#rbVersion').textContent = b.dataset.rollback;
+      $('#rbTarget').textContent = b.dataset.target;
+      openLayer('rollbackDialog');
+    });
+  });
+  $('#confirmRollback').addEventListener('click', function () { closeLayer($('#rollbackDialog')); toast('已提交回滚任务 · 可在执行页查看进度'); });
+  $('#addServer').addEventListener('click', function () { openLayer('serverDrawer'); });
+  $('#saveServer').addEventListener('click', function () { closeLayer($('#serverDrawer')); toast('服务器已保存，正在测试连接…'); });
+  ['#addProject','#addTarget','#previewCmd','#saveCfg','#rescan','#cleanReleases','#copyLog'].forEach(function (sel) {
+    var el = $(sel); if (el) el.addEventListener('click', function () { toast(sel === '#copyLog' ? '日志已复制' : '演示原型：此操作已触发'); });
+  });
+  $$('.switch').forEach(function (s) {
+    s.addEventListener('click', function () { var on = !s.classList.contains('is-on'); s.classList.toggle('is-on', on); s.setAttribute('aria-checked', String(on)); });
+  });
+
+  // 键盘
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') { closeLayer($('#rollbackDialog')); closeLayer($('#serverDrawer')); }
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+      e.preventDefault(); setView('projects'); $('#globalSearch').focus();
+    }
+  });
+  $$('.overlay,.drawer-wrap').forEach(function (el) {
+    el.addEventListener('mousedown', function (e) { if (e.target === el) closeLayer(el); });
+  });
+
+  // 直达参数
+  var params = new URLSearchParams(location.search);
+  if (params.get('page') && labels[params.get('page')]) setView(params.get('page'));
+  if (params.get('theme') === 'dark' || params.get('theme') === 'light') setTheme(params.get('theme'));
+  if (params.get('run') && runMap[params.get('run')]) { setView('run'); setRun(params.get('run')); }
+})();
+</script>
+</body>
+</html>

@@ -4,10 +4,10 @@ import {
   AlertDialogContent,
   type AlertDialogContentEmits,
   type AlertDialogContentProps,
-  AlertDialogOverlay,
   AlertDialogPortal,
   useForwardPropsEmits,
 } from 'reka-ui'
+import AlertDialogOverlay from './AlertDialogOverlay.vue'
 import { computed, type HTMLAttributes } from 'vue'
 
 const props = defineProps<AlertDialogContentProps & { class?: HTMLAttributes['class'] }>()

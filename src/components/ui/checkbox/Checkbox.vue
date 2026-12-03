@@ -26,9 +26,7 @@ const delegatedProps = useForwardPropsEmits(props, emits)
   >
     <span class="ldp-cb__box">
       <CheckboxIndicator class="ldp-cb__indicator">
-        <slot>
-          <Check class="ldp-cb__check" />
-        </slot>
+        <Check class="ldp-cb__check" />
       </CheckboxIndicator>
     </span>
     <slot />
