@@ -65,19 +65,32 @@ export function useSubProjects(projectId: () => string, rootPath: () => string) 
   /** 展开工作区子项目为其内部子包 */
   const expandTask = useTask()
   const expanding = expandTask.busy
-  async function expandSub(id: string) {
+  /** 展开弹窗状态 */
+  const expandOpen = ref(false)
+  const expandTargetId = ref('')
+  const expandTargetName = ref('')
+  const expandChildren = ref<{ path: string; name: string; stack: string; manifest: string; buildCmd: string; artifactPath: string; defaultChecked: boolean }[]>([])
+
+  /** 打开「展开子包」弹窗：拉取内部候选供用户勾选 */
+  async function openExpandSub(id: string) {
     const sub = subProjects.value.find(s => s.id === id)
     if (!sub) return
-    if (!await ask.ask({
-      title: '展开为内部子包？',
-      message: `将把「${sub.name}」展开为其内部子包（第一层），并删除它自身的配置项。\n继续？`,
-      danger: true, confirmText: '展开',
-    })) return
     await expandTask.run(async () => {
-      subProjects.value = await api.expandSubProject(id)
+      expandTargetId.value = id
+      expandTargetName.value = sub.name
+      expandChildren.value = await api.listInnerCandidates(id)
+      expandOpen.value = true
+    }, { toast: e => toast.push('error', '读取子包失败', e.message) })
+  }
+
+  /** 确认：只登记用户勾选的子包，替换原工作区子项目 */
+  async function confirmExpand(selected: string[]) {
+    await expandTask.run(async () => {
+      subProjects.value = await api.expandSubProject(expandTargetId.value, selected)
       selectedSubId.value = subProjects.value[0]?.id || ''
+      expandOpen.value = false
       await store.refreshTargets(); await store.refreshRuns(); await store.refreshReleases()
-      toast.push('success', '已展开子包', `共 ${subProjects.value.length} 个子项目`)
+      toast.push('success', '已添加所选子包', `共 ${subProjects.value.length} 个子项目`)
     }, { toast: e => toast.push('error', '展开失败', e.message) })
   }
 
@@ -133,6 +146,6 @@ export function useSubProjects(projectId: () => string, rootPath: () => string) 
     subProjects, selectedSubId, selectedSub, hasSubs,
     selectedSubPath, subFullPath,
     loadSubs, syncFromInfer, syncSubProjects, syncing,
-    expandSub, expanding, addSubByPath, adding, removeSub, saveSub,
+    expandOpen, expandTargetName, expandChildren, expanding, openExpandSub, confirmExpand, addSubByPath, adding, removeSub, saveSub,
   }
 }

@@ -11,6 +11,7 @@ import TargetDrawer from '@/components/TargetDrawer.vue'
 import RecordsDialog from '@/components/RecordsDialog.vue'
 import { useSubProjects } from '../composables/useSubProjects'
 import SubProjectWizard from '@/components/SubProjectWizard.vue'
+import ExpandSubDialog from '@/components/ExpandSubDialog.vue'
 import BulkDeployDialog from '@/components/BulkDeployDialog.vue'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
@@ -36,7 +37,7 @@ const preview = ref<string[] | null>(null)
 
 // ---- 子项目（逻辑下沉到 useSubProjects）----
 const subs = useSubProjects(() => id.value, () => project.value?.rootPath || '')
-const { subProjects, selectedSubId, selectedSub, hasSubs, subFullPath, loadSubs, syncFromInfer, syncSubProjects, syncing, expandSub, addSubByPath, removeSub, saveSub } = subs
+const { subProjects, selectedSubId, selectedSub, hasSubs, subFullPath, loadSubs, syncFromInfer, syncSubProjects, syncing, expandOpen, expandTargetName, expandChildren, expanding, openExpandSub, confirmExpand, addSubByPath, removeSub, saveSub } = subs
 // 当前编辑的构建配置：有子项目时绑定子项目，否则绑定项目根
 const bf = computed(() => (hasSubs.value ? selectedSub.value?.buildConfig : project.value?.buildConfig) as TargetBuildConfig | undefined)
 
@@ -558,7 +559,7 @@ async function deleteThisProject() {
                   <Button variant="ghost" size='sm' @click="openAddSub">+ 添加</Button>
                   <Button variant="ghost" size='sm' @click="syncSubProjects">{{ syncing ? '扫描中…' : '重新扫描' }}</Button>
                   <Button variant="ghost" size='sm' @click="restoreIgnored">恢复忽略项</Button>
-                  <Button variant="secondary" size='sm' v-if="selectedSub?.inferResult?.layout && selectedSub.inferResult.layout !== 'single'" @click="expandSub(selectedSub!.id)">展开子包</Button>
+                  <Button variant="secondary" size='sm' v-if="selectedSub?.inferResult?.layout && selectedSub.inferResult.layout !== 'single'" @click="openExpandSub(selectedSub!.id)">展开子包</Button>
                   <Button variant="ghost" size='sm' v-if="selectedSub" @click="ignoreSub(selectedSub.id)">忽略</Button>
                   <Button variant="destructive" size='sm' v-if="selectedSub" @click="removeSub(selectedSub.id)">删除</Button>
                 </div>
@@ -714,6 +715,15 @@ async function deleteThisProject() {
         </DialogFooter>
       </DialogContent>
     </Dialog>
+
+    <ExpandSubDialog
+      :open="expandOpen"
+      :sub-name="expandTargetName"
+      :children="expandChildren"
+      :busy="expanding"
+      @update:open="expandOpen = $event"
+      @confirm="confirmExpand"
+    />
 
     <SubProjectWizard
       :open="wizardOpen"

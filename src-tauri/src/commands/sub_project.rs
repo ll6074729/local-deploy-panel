@@ -198,7 +198,7 @@ fn skip_tooling(dir: &str) -> bool {
 
 /// 展开一个 monorepo 子项目：用其内部子包（第一层）替换它自己。
 #[tauri::command]
-pub fn expand_sub_project(state: State<'_, AppState>, id: String) -> Result<Vec<SubProject>, String> {
+pub fn expand_sub_project(state: State<'_, AppState>, id: String, selected: Option<Vec<String>>) -> Result<Vec<SubProject>, String> {
     let (project_id, path): (String, String) = {
         let db = state.db.lock().map_err(|e| e.to_string())?;
         db.query_row("SELECT project_id,path FROM sub_project WHERE id=?1", params![id], |r| Ok((r.get(0)?, r.get(1)?)))
@@ -210,8 +210,18 @@ pub fn expand_sub_project(state: State<'_, AppState>, id: String) -> Result<Vec<
         let root: String = db.query_row("SELECT root_path FROM project WHERE id=?1", params![project_id], |r| r.get(0)).map_err(|e| e.to_string())?;
         format!("{root}/{}", path.trim_matches('/'))
     };
-    let children = collect_sub_candidates(&full);
-    if children.is_empty() { return Err("该子项目没有可展开的子包".into()); }
+    // 只登记用户勾选的子包（识别可能出错，选择权在用户）
+    let selected_set: Option<std::collections::HashSet<String>> = selected
+        .map(|v| v.iter().map(|s| s.trim_matches('/').to_string()).collect());
+    let all = collect_sub_candidates(&full);
+    let children: Vec<Value> = match &selected_set {
+        Some(set) => all.into_iter().filter(|c| {
+            let p = c["path"].as_str().unwrap_or("").trim_matches('/').to_string();
+            set.contains(&p)
+        }).collect(),
+        None => all,
+    };
+    if children.is_empty() { return Err("请至少勾选一个要添加的子包".into()); }
 
     // 该子项目名下的目标先级联清理（提示由前端确认）
     {
@@ -358,4 +368,53 @@ fn monorepo_variants(dir: &str, pm: &str) -> Vec<Value> {
         }));
     }
     out
+}
+
+/// 展开预览：列出某 monorepo 子项目内部第一层候选（不落库），供用户勾选哪些是项目。
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InnerCandidate {
+    pub path: String,
+    pub name: String,
+    pub stack: String,
+    pub manifest: String,
+    pub build_cmd: String,
+    pub artifact_path: String,
+    pub default_checked: bool,
+}
+
+#[tauri::command]
+pub fn list_inner_candidates(state: State<'_, AppState>, id: String) -> Result<Vec<InnerCandidate>, String> {
+    let (project_id, path): (String, String) = {
+        let db = state.db.lock().map_err(|e| e.to_string())?;
+        db.query_row("SELECT project_id,path FROM sub_project WHERE id=?1", params![id], |r| Ok((r.get(0)?, r.get(1)?)))
+            .optional().map_err(|e| e.to_string())?
+            .ok_or_else(|| "子项目不存在".to_string())?
+    };
+    let root: String = {
+        let db = state.db.lock().map_err(|e| e.to_string())?;
+        db.query_row("SELECT root_path FROM project WHERE id=?1", params![project_id], |r| r.get(0)).map_err(|e| e.to_string())?
+    };
+    let full = format!("{root}/{}", path.trim_matches('/'));
+    let inf = infer::infer_project(&full).map_err(|e| e.to_string())?;
+    let candidates = inf.get("candidates").and_then(|v| v.as_array().cloned()).unwrap_or_default();
+    let mut out: Vec<InnerCandidate> = Vec::new();
+    for c in candidates {
+        let rel = c["path"].as_str().unwrap_or("").to_string();
+        if rel.is_empty() { continue; }
+        let dir = format!("{full}/{}", rel.trim_matches('/'));
+        let Ok(child_inf) = infer::infer_project(&dir) else { continue };
+        let Some(cj) = candidate_with_infer(&full, &rel, &child_inf) else { continue };
+        let build_cmd = cj["buildCmd"].as_str().unwrap_or("").to_string();
+        out.push(InnerCandidate {
+            path: rel,
+            name: cj["name"].as_str().unwrap_or("").to_string(),
+            stack: cj["stack"].as_str().unwrap_or("unknown").to_string(),
+            manifest: cj["manifest"].as_str().unwrap_or("").to_string(),
+            default_checked: !build_cmd.is_empty(),
+            build_cmd,
+            artifact_path: cj["artifactPath"].as_str().unwrap_or("").to_string(),
+        });
+    }
+    Ok(out)
 }

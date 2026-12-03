@@ -31,7 +31,8 @@ export const api = {
   saveSubProject: (sub: Partial<SubProject>) => call<SubProject>('save_sub_project', { sub }),
   deleteSubProject: (id: string) => call<void>('delete_sub_project', { id }),
   syncSubProjects: (projectId: string) => call<SubProject[]>('sync_sub_projects', { projectId }),
-  expandSubProject: (id: string) => call<SubProject[]>('expand_sub_project', { id }),
+  listInnerCandidates: (id: string) => call<{ path: string; name: string; stack: string; manifest: string; buildCmd: string; artifactPath: string; defaultChecked: boolean }[]>('list_inner_candidates', { id }),
+  expandSubProject: (id: string, selected?: string[]) => call<SubProject[]>('expand_sub_project', { id, selected }),
   restoreIgnored: (projectId: string) => call<SubProject[]>('restore_ignored', { projectId }),
   listBuildCommands: (rootPath: string) => call<BuildOption[]>('list_build_commands', { rootPath }),
 

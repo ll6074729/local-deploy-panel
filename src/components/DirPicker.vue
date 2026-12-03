@@ -46,8 +46,15 @@ watch(() => props.open, (v) => {
 })
 
 function up(dir: string) { void loadDir(dir) }
-function choose(path: string) { emit('picked', path); emit('update:open', false) }
-function chooseCurrent() { if (current.value) { emit('picked', current.value); emit('update:open', false) } }
+/** 统一返回相对项目根的路径；不在根下时才回退绝对路径 */
+function toRelative(path: string): string {
+  const root = props.root.replace(/\/+$/, '')
+  if (path.startsWith(root + '/')) return path.slice(root.length + 1)
+  if (path === root) return '.'
+  return path
+}
+function choose(path: string) { emit('picked', toRelative(path)); emit('update:open', false) }
+function chooseCurrent() { if (current.value) { emit('picked', toRelative(current.value)); emit('update:open', false) } }
 </script>
 
 <template>
