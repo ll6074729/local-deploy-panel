@@ -648,7 +648,7 @@ async function deleteThisProject() {
               :config="bf"
               :options="buildOptions"
               :loading="loadingBuildOptions"
-              :show-install-toggle="!hasSubs"
+              show-install-toggle
               :monorepo="hasSubs ? selectedSub?.inferResult?.layout === 'monorepo' : (infer?.layout === 'monorepo')"
               :browse-root="hasSubs ? subFullPath : (project?.rootPath || '')"
             />
