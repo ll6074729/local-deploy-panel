@@ -125,6 +125,32 @@ async function restoreIgnored() {
   toast.push(list.length ? 'success' : 'info', list.length ? `已恢复 ${list.length} 个` : '没有忽略项')
 }
 
+// ---- 多选删除 ----
+const multiDelete = ref(false)
+const multiSelected = ref<string[]>([])
+function toggleMultiDelete() {
+  multiDelete.value = !multiDelete.value
+  multiSelected.value = []
+}
+function toggleMulti(id: string) {
+  multiSelected.value = multiSelected.value.includes(id)
+    ? multiSelected.value.filter(x => x !== id)
+    : [...multiSelected.value, id]
+}
+async function deleteMultiSelected() {
+  if (!multiSelected.value.length) return
+  const names = multiSelected.value.map(id => subProjects.value.find(s => s.id === id)?.name || '').join('、')
+  if (!await ask.ask({ title: `删除 ${multiSelected.value.length} 个子项目？`, message: `将删除：${names}\n及其名下的目标、版本包与运行记录。\n服务器不受影响。\n此操作不可恢复！`, danger: true, confirmText: `删除 ${multiSelected.value.length} 个`, doubleConfirm: true, subject: '所选子项目' })) return
+  for (const id of multiSelected.value) {
+    try { await api.deleteSubProject(id) } catch (e) { toast.push('error', '删除失败', e instanceof Error ? e.message : String(e)) }
+  }
+  await loadSubs()
+  await store.refreshAfterCascadeDelete()
+  toast.push('success', `已删除 ${multiSelected.value.length} 个子项目`)
+  multiDelete.value = false
+  multiSelected.value = []
+}
+
 // ---- 子项目配置向导：逐个完善未配置的子项目 ----
 const wizardOpen = ref(false)
 const wizardIndex = ref(0)
@@ -559,12 +585,14 @@ async function deleteThisProject() {
                   <Button variant="ghost" size='sm' @click="openAddSub">+ 添加</Button>
                   <Button variant="ghost" size='sm' @click="syncSubProjects">{{ syncing ? '扫描中…' : '重新扫描' }}</Button>
                   <Button variant="ghost" size='sm' @click="restoreIgnored">恢复忽略项</Button>
+                  <Button variant="ghost" size='sm' @click="toggleMultiDelete">{{ multiDelete ? '取消多选' : '多选删除' }}</Button>
                   <Button variant="secondary" size='sm' v-if="selectedSub?.inferResult?.layout && selectedSub.inferResult.layout !== 'single'" @click="openExpandSub(selectedSub!.id)">展开子包</Button>
                   <Button variant="ghost" size='sm' v-if="selectedSub" @click="ignoreSub(selectedSub.id)">忽略</Button>
-                  <Button variant="destructive" size='sm' v-if="selectedSub" @click="removeSub(selectedSub.id)">删除</Button>
+                  <Button variant="destructive" size='sm' v-if="selectedSub && !multiDelete" @click="removeSub(selectedSub.id)">删除</Button>
+                  <Button variant="destructive" size='sm' v-if="multiDelete" :disabled="!multiSelected.length" @click="deleteMultiSelected">删除({{ multiSelected.length }})</Button>
                 </div>
               </div>
-              <Tabs v-model="selectedSubId">
+              <Tabs v-if="!multiDelete" v-model="selectedSubId">
                 <TabsList class="w-full">
                   <TabsTrigger v-for="s in subProjects" :key="s.id" :value="s.id" class="gap-1.5">
                     <span class="stack" :class="`stack--${s.stackType}`">{{ s.stackType }}</span>
@@ -572,6 +600,13 @@ async function deleteThisProject() {
                   </TabsTrigger>
                 </TabsList>
               </Tabs>
+              <div v-else class="flex flex-wrap gap-2">
+                <button v-for="s in subProjects" :key="s.id" class="sub-tab" :class="{ 'sub-tab--on': multiSelected.includes(s.id), 'sub-tab--danger': multiSelected.includes(s.id) }" @click="toggleMulti(s.id)">
+                  <span class="stack" :class="`stack--${s.stackType}`">{{ s.stackType }}</span>
+                  {{ s.name }}
+                  <span v-if="multiSelected.includes(s.id)" style="color:var(--danger)">✕</span>
+                </button>
+              </div>
               <div class="hint">子项目路径：<span class="mono">{{ selectedSub?.path }}</span></div>
             </div>
             <div v-else-if="layout !== 'single' && candidates.length" class="subprojects">
@@ -765,6 +800,7 @@ async function deleteThisProject() {
 .sub-tab { display:flex; align-items:center; gap:var(--s-2); padding:5px var(--s-3); border-radius:var(--r-sm); border:1px solid var(--border-default); background:var(--bg-base); color:var(--text-secondary); cursor:pointer; font-size:var(--t-sm); font-family:inherit; }
 .sub-tab:hover { border-color:var(--border-strong); color:var(--text-primary); }
 .sub-tab--on { background:var(--bg-active); border-color:var(--accent-border); color:var(--text-primary); }
+.sub-tab--danger { border-color:color-mix(in srgb, var(--danger) 55%, transparent); }
 .cand { display:flex; align-items:center; gap:var(--s-3); font-size:var(--t-sm); }
 .cand__path { font-size:var(--t-xs); }
 .saved-ok { color:var(--success); font-size:var(--t-sm); font-weight:500; }
