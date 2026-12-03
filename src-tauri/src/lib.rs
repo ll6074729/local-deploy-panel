@@ -65,6 +65,7 @@ pub fn run() {
             commands::settings::get_diagnostics,
             commands::common::pick_directory,
             commands::common::reveal_path,
+            commands::common::list_dirs,
             commands::common::open_url,
         ])
         .run(tauri::generate_context!())

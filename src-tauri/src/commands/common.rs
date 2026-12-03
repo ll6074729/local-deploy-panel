@@ -104,3 +104,40 @@ pub fn cascade_delete_targets(db: &Connection, target_ids: &[String]) {
         let _ = db.execute("DELETE FROM target WHERE id=?1", rusqlite::params![tid]);
     }
 }
+
+/// 浏览目录结构（供产物路径选择器）：返回子目录与文件，node_modules/.git 等忽略。
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DirEntry {
+    pub name: String,
+    pub path: String,
+    pub kind: String, // dir | file
+}
+
+#[tauri::command]
+pub fn list_dirs(path: String) -> Result<Vec<DirEntry>, String> {
+    use std::path::Path;
+    let p = Path::new(&path);
+    if !p.is_dir() {
+        return Err(format!("目录不存在: {path}"));
+    }
+    let ignore = |n: &str| {
+        n.starts_with('.')
+            || ["node_modules", "vendor", "__pycache__", ".ldp_backup", ".ldp_tmp"].contains(&n)
+    };
+    let mut dirs: Vec<DirEntry> = Vec::new();
+    let mut files: Vec<DirEntry> = Vec::new();
+    let rd = std::fs::read_dir(p).map_err(|e| format!("读取目录失败: {e}"))?;
+    for e in rd.flatten() {
+        let name = e.file_name().to_string_lossy().to_string();
+        if ignore(&name) { continue; }
+        let full = e.path();
+        let kind = if full.is_dir() { "dir" } else { "file" };
+        let entry = DirEntry { name: name.clone(), path: full.to_string_lossy().to_string(), kind: kind.into() };
+        if kind == "dir" { dirs.push(entry); } else { files.push(entry); }
+    }
+    dirs.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    files.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    dirs.extend(files);
+    Ok(dirs)
+}

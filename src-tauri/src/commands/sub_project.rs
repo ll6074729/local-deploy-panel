@@ -115,6 +115,7 @@ pub fn sync_sub_projects(state: State<'_, AppState>, project_id: String) -> Resu
                 "buildCmd": c["buildCmd"],
                 "artifactPath": c["artifactPath"],
                 "packageManager": c["packageManager"],
+                "variants": c.get("variants").cloned().unwrap_or(serde_json::Value::Null),
             },
             "inferResult": c["infer"],
         });
@@ -172,9 +173,11 @@ fn collect_sub_candidates(root: &str) -> Vec<Value> {
             if let Some(cj) = candidate_with_infer(root, &rel, &child_inf) { out.push(cj); }
             continue;
         }
-        // monorepo / multi 候选：只登记自身（可用根命令构建），是否往里看由用户手动「展开子包」
+        // monorepo 候选：登记自身，并按其 build* 脚本生成「命令+产物」组合（可多组）
         if let Some(mut cj) = candidate_with_infer(root, &rel, &child_inf) {
             cj["isWorkspace"] = json!(true);
+            let dir_str = format!("{root}/{}", rel.trim_matches('/'));
+            cj["variants"] = json!(monorepo_variants(&dir_str, &pm_of(&child_inf)));
             out.push(cj);
         }
     }
@@ -232,6 +235,7 @@ pub fn expand_sub_project(state: State<'_, AppState>, id: String) -> Result<Vec<
                 "buildCmd": c["buildCmd"],
                 "artifactPath": c["artifactPath"],
                 "packageManager": c["packageManager"],
+                "variants": c.get("variants").cloned().unwrap_or(serde_json::Value::Null),
             },
             "inferResult": c["infer"],
         });
@@ -332,4 +336,26 @@ pub fn restore_ignored(state: State<'_, AppState>, project_id: String) -> Result
     let mut stmt = db.prepare(&format!("SELECT {SUB_COLS} FROM sub_project WHERE project_id=?1 AND ignored=0 ORDER BY path")).map_err(|e| e.to_string())?;
     let rows = stmt.query_map(params![project_id], row_to_sub).map_err(|e| e.to_string())?;
     Ok(rows.flatten().collect())
+}
+
+fn pm_of(inf: &Value) -> String {
+    inf.get("packageManager").and_then(|v| v.get("value")).and_then(|v| v.as_str()).unwrap_or("npm").to_string()
+}
+
+/// monorepo 的 build* 脚本 → 多组「命令 + 产物路径」组合
+fn monorepo_variants(dir: &str, pm: &str) -> Vec<Value> {
+    let mut out = Vec::new();
+    let pkg_path = std::path::Path::new(dir).join("package.json");
+    let Ok(text) = std::fs::read_to_string(&pkg_path) else { return out };
+    let Ok(pkg) = serde_json::from_str::<Value>(&text) else { return out };
+    let Some(scripts) = pkg.get("scripts").and_then(|s| s.as_object()) else { return out };
+    for (k, v) in scripts {
+        if !k.starts_with("build") { continue; }
+        out.push(json!({
+            "name": k,
+            "cmd": format!("{pm} run {k}"),
+            "artifactPath": "",
+        }));
+    }
+    out
 }

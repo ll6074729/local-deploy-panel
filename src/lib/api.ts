@@ -69,6 +69,7 @@ export const api = {
   openUrl: (url: string) => call<void>('open_url', { url }),
   pickDirectory: () => call<string | null>('pick_directory'),
   revealPath: (path: string) => call<void>('reveal_path', { path }),
+  listDirs: (path: string) => call<{ name: string; path: string; kind: 'dir' | 'file' }[]>('list_dirs', { path }),
 
   onRunEvent: async (handler: (e: LdpEvent) => void): Promise<UnlistenFn> => {
     if (!isTauri()) return () => {}

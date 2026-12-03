@@ -607,7 +607,15 @@ async function deleteThisProject() {
               </template>
               <label class="infer-field"><div class="infer-field__label">包管理器</div><Input class="mono" v-model="bf.packageManager" placeholder="npm / pnpm / yarn / maven..." /></label>
             </div>
-            <BuildConfigFields v-if="bf" :config="bf" :options="buildOptions" :loading="loadingBuildOptions" :show-install-toggle="!hasSubs" />
+            <BuildConfigFields
+              v-if="bf"
+              :config="bf"
+              :options="buildOptions"
+              :loading="loadingBuildOptions"
+              :show-install-toggle="!hasSubs"
+              :monorepo="hasSubs ? selectedSub?.inferResult?.layout === 'monorepo' : (infer?.layout === 'monorepo')"
+              :browse-root="hasSubs ? subFullPath : (project?.rootPath || '')"
+            />
             <Alert v-if="infer?.warnings?.length && !hasSubs"><AlertDescription><div v-for="w in infer.warnings" :key="w">{{ w }}</div></AlertDescription></Alert>
             <div v-if="preview" class="cmd-block"><div v-for="(c,i) in preview" :key="i" class="cmd-block__row"><span class="cmd-block__cwd">{{ i+1 }}</span><span class="cmd-block__cmd grow">{{ c }}</span></div></div>
           </div>
@@ -665,6 +673,8 @@ async function deleteThisProject() {
       :inherited="inheritedBuild"
       :build-options="buildOptions"
       :loading-options="loadingBuildOptions"
+      :monorepo="selectedSub?.inferResult?.layout === 'monorepo'"
+      :browse-root="subFullPath"
       :effective-text="effectiveText"
       :err="targetErr"
       :saving="savingTarget"

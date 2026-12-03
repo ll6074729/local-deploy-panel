@@ -22,6 +22,8 @@ const props = defineProps<{
   inherited: { runInstall: boolean; installCmd: string; buildCmd: string; artifactPath: string; backupLocation: string }
   buildOptions: { cmd: string; label: string; source: string }[]
   loadingOptions?: boolean
+  monorepo?: boolean
+  browseRoot?: string
   effectiveText: string
   err?: string
   saving?: boolean
@@ -138,7 +140,7 @@ const inheritLabel = computed(() => props.inherited.backupLocation === 'remote' 
                 </SelectContent>
               </Select>
             </label>
-            <BuildConfigFields :config="editBuild" :options="buildOptions" :loading="loadingOptions" class="mt-2" />
+            <BuildConfigFields :config="editBuild" :options="buildOptions" :loading="loadingOptions" :monorepo="monorepo" :browse-root="browseRoot" class="mt-2" />
             <div class="hint" style="margin-top:var(--s-2)">当前生效：<span class="mono">{{ effectiveText }}</span></div>
           </div>
 
