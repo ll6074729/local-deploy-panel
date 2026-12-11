@@ -22,12 +22,13 @@ function onClick(runId?: string) {
           role="status"
           @click="onClick(t.runId)"
         >
-          <span class="toast__icon">{{ t.kind === 'success' ? '✓' : t.kind === 'error' ? '✕' : 'ℹ' }}</span>
+          <span class="toast__icon">{{ t.kind === 'success' ? '✓' : t.kind === 'error' ? '!' : 'i' }}</span>
           <div class="toast__text">
             <div class="toast__title">{{ t.title }}</div>
             <div v-if="t.detail" class="toast__detail">{{ t.detail }}</div>
           </div>
-          <button class="toast__close" @click.stop="store.dismiss(t.id)">✕</button>
+          <button v-if="t.runId" class="toast__act" @click.stop="onClick(t.runId)">查看</button>
+          <button v-else class="toast__close" @click.stop="store.dismiss(t.id)">✕</button>
         </div>
       </TransitionGroup>
     </div>
@@ -37,8 +38,8 @@ function onClick(runId?: string) {
 <style scoped>
 .toast-host {
   position: fixed;
-  top: calc(var(--titlebar-h) + var(--s-3));
-  right: var(--s-5);
+  bottom: 22px;
+  right: 22px;
   z-index: 2000;
   display: flex;
   flex-direction: column;
@@ -51,25 +52,31 @@ function onClick(runId?: string) {
   pointer-events: auto;
   display: flex;
   align-items: flex-start;
-  gap: var(--s-3);
-  padding: var(--s-3) var(--s-4);
+  gap: 10px;
+  padding: 12px 14px;
   background: var(--bg-surface);
   border: 1px solid var(--border-default);
-  border-radius: var(--r-md, 10px);
-  box-shadow: 0 8px 24px rgba(0,0,0,.18);
+  border-radius: 10px;
+  box-shadow: 0 12px 32px -8px rgba(15,23,42,.16), 0 2px 8px rgba(15,23,42,.05);
   cursor: pointer;
 }
-.toast--success { border-left: 3px solid var(--success); }
-.toast--error { border-left: 3px solid var(--danger); }
-.toast--info { border-left: 3px solid var(--info); }
+.toast--success { border-color: var(--success-border); }
+.toast--error { border-color: var(--danger-border); }
+.toast--info { border-color: var(--info-border); }
 .toast__icon {
   flex: none;
   width: 20px; height: 20px;
-  border-radius: 50%;
+  border-radius: 6px;
   display: grid; place-items: center;
   font-size: 11px; font-weight: 700;
   margin-top: 1px;
 }
+.toast__act {
+  flex: none; border: 0; background: none; cursor: pointer;
+  font-family: inherit; font-size: var(--t-xs); font-weight: 500;
+  color: var(--accent); padding: 1px 2px;
+}
+.toast__act:hover { text-decoration: underline; }
 .toast--success .toast__icon { background: var(--success-weak); color: var(--success); }
 .toast--error .toast__icon { background: var(--danger-weak); color: var(--danger); }
 .toast--info .toast__icon { background: var(--info-weak); color: var(--info); }

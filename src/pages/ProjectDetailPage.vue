@@ -1,8 +1,7 @@
 <script setup lang="ts">
-import { envTagMeta } from '@/lib/format'
+import { envTagMeta, fmtBytes, fmtMs, fmtTimeShort, runStatusMeta } from '@/lib/format'
 import { mergeBuildConfig } from '../lib/buildConfig'
 import { Alert, AlertDescription } from '@/components/ui/alert'
-import { Badge } from '@/components/ui/badge'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Input } from '@/components/ui/input'
 import BuildConfigFields from '@/components/BuildConfigFields.vue'
@@ -45,13 +44,40 @@ const serverOptions = computed(() => store.servers)
 const serverName = (sid: string) => store.serverById[sid]?.name || sid
 
 const envLabel = (t?: string) => envTagMeta(t).label
-const envVariant = (t?: string) => envTagMeta(t).variant
 
 const buildOptions = ref<BuildOption[]>([])
 const loadingBuildOptions = ref(false)
 const targetsInView = computed(() => hasSubs.value ? targets.value.filter(t => t.subProjectId === selectedSubId.value) : targets.value)
 
 // 历史项目根目录，供下拉选择；也可手填
+const recentRuns = computed(() => store.runs.filter(r => r.projectId === id.value).slice(0, 6))
+const releaseCount = computed(() => store.releases.filter(r => r.projectId === id.value).length)
+const projectReleases = computed(() => store.releases.filter(r => r.projectId === id.value))
+const projectBytes = computed(() => projectReleases.value.reduce((a, r) => a + r.sizeBytes, 0))
+const onlineVersion = computed(() => {
+  const t = targets.value.find(t => t.currentReleaseId)
+  return t ? store.releaseById[t.currentReleaseId!]?.version : ''
+})
+const confidence = computed(() => infer.value?.confidence || project.value?.inferResult?.confidence)
+const confidenceText = computed(() => confidence.value === 'high' ? '高置信度' : confidence.value === 'medium' ? '中置信度' : confidence.value === 'low' ? '低置信度' : '待识别')
+const stackTitle = computed(() => ({ vue: 'Vue 3 + Vite', node: 'Node.js', php: 'PHP', java: 'Java', unknown: '待确认' } as Record<string, string>)[project.value?.stackType || 'unknown'] || '待确认')
+function targetState(t: Target) {
+  const list = store.releases.filter(r => r.targetId === t.id)
+  if (!t.currentReleaseId) return { label: '尚未部署', cls: 'off' }
+  const cur = list.find(r => r.id === t.currentReleaseId)
+  if (!cur) return { label: '当前线上', cls: 'ok' }
+  const newer = list.filter(r => r.createdAt > cur.createdAt).length
+  return newer ? { label: `落后 ${newer} 个版本`, cls: 'warn' } : { label: '当前线上', cls: 'ok' }
+}
+function targetDeployCount(t: Target) { return store.runs.filter(r => r.targetId === t.id).length }
+function targetCmd(t: Target) {
+  const m = mergeBuildConfig(project.value, subProjects.value.find(s => s.id === t.subProjectId), t)
+  return `${m.buildCmd || '未配置'} → ${m.artifactPath || '—'}`
+}
+function runVersion(r: DeployRun) {
+  return store.releaseById[r.toReleaseId || '']?.version || store.releaseById[r.releaseId || '']?.version || r.id.slice(-12)
+}
+
 const recentRoots = computed(() => {
   const seen: string[] = []
   for (const p of store.projects) {
@@ -546,50 +572,66 @@ async function deleteThisProject() {
 
 <template>
   <div v-if="project">
-    <div class="toolbar">
-      <div class="toolbar__title">
-        <Button variant="ghost" size='sm' @click="router.push('/projects')">← 项目</Button>
-        <span>{{ project.name }}</span>
-        <span class="stack" :class="`stack--${project.stackType}`">{{ project.stackType }}</span>
-      </div>
-      <div class="row row--gap">
-        <span v-if="savedOk" class="saved-ok">已保存 ✓</span>
-        <Button variant="secondary" size='sm' @click="showPreview">预览命令</Button>
-        <Button variant="secondary" size='sm' v-if="targetsInView.length" @click="openBulkDeploy">⚡ 一键部署</Button>
-        <Button size='sm' @click="saveCurrent" :disabled="saving">{{ saving ? '保存中…' : '保存' }}</Button>
-        <Button variant="destructive" size='sm' @click="deleteThisProject">删除项目</Button>
+    <div class="page-wrap">
+      <div class="page-head">
+        <div class="crumb mono">
+          <button class="crumb-back" @click="router.push('/projects')">←</button>
+          <button class="crumb-link" @click="router.push('/projects')">项目</button>
+          <span class="crumb-sep">/</span>
+          <span>{{ confidence ? `已识别 · ${confidenceText}` : '项目详情' }}</span>
+        </div>
+        <div class="title-row">
+          <h1 class="page-title">{{ project.name }}</h1>
+          <span class="stack" :class="`stack--${project.stackType}`">{{ project.stackType }}</span>
+          <span class="grow"></span>
+          <span v-if="savedOk" class="saved-ok">✓ 已保存</span>
+          <button class="btn btn--ghost btn--sm" @click="showPreview">预览命令</button>
+          <button class="btn btn--primary btn--sm" v-if="targets.length" @click="openBulkDeploy">一键部署</button>
+          <button class="btn btn--outline btn--sm" @click="saveCurrent" :disabled="saving">{{ saving ? '保存中…' : '保存' }}</button>
+          <button class="link-danger" @click="deleteThisProject">删除项目</button>
+        </div>
+        <div class="detail-meta mono">
+          <span>{{ project.rootPath }}</span>
+          <span class="meta-sep">·</span>
+          <span>{{ targets.length }} 个部署目标</span>
+          <template v-if="recentRuns[0]"><span class="meta-sep">·</span><span>最近部署 {{ fmtTimeShort(recentRuns[0].startedAt) }}</span></template>
+          <template v-if="onlineVersion"><span class="meta-sep">·</span><span>线上版本 {{ onlineVersion }}</span></template>
+        </div>
       </div>
     </div>
 
     <div class="body detail">
-      <div class="detail__col">
+      <div class="detail__col detail__col--main">
         <Alert v-if="loadErr" variant="destructive"><AlertDescription>{{ loadErr }}</AlertDescription></Alert>
         <Alert v-if="saveErr" variant="destructive"><AlertDescription>{{ saveErr }}</AlertDescription></Alert>
-        <div class="card">
-          <div class="card__head">
-            <div class="card__title">
-              <template v-if="hasSubs">子项目构建配置 · {{ selectedSub?.name }} <span class="stack" :class="`stack--${selectedSub?.stackType}`">{{ selectedSub?.stackType }}</span></template>
-              <template v-else>识别结果 <span v-if="infer" class="conf" :class="infer.confidence==='high'?'conf--high':infer.confidence==='medium'?'conf--mid':'conf--low'">{{ infer.confidence === 'high' ? '高置信度' : infer.confidence === 'medium' ? '中置信度' : '低置信度' }}</span></template>
-            </div>
-            <Button variant="secondary" size='sm' @click="hasSubs ? reinferSub() : runInfer()" :disabled="inferring">{{ inferring ? '识别中…' : '重新识别' }}</Button>
+
+        <section class="sec">
+          <div class="sec-head">
+            <span class="sec-head__n">01</span><span class="sec-head__t">识别结果</span><span class="sec-head__line"></span>
+            <button class="link" :disabled="inferring" @click="hasSubs ? reinferSub() : runInfer()">{{ inferring ? '识别中…' : '重新识别' }}</button>
           </div>
-          <div class="card__body" style="display:flex;flex-direction:column;gap:var(--s-4)">
-            <div v-if="infer" class="row row--gap" style="flex-wrap:wrap">
-              <span v-for="e in infer.evidence" :key="e" class="src-tag">{{ e }}</span>
+          <div class="sec-card">
+            <div class="ident-head">
+              <span class="ident-title">{{ hasSubs ? selectedSub?.name : stackTitle }}</span>
+              <span v-if="confidence" class="conf-pill" :class="`conf-pill--${confidence}`">{{ confidenceText }} · {{ infer?.evidence.length || 0 }} 项证据</span>
+            </div>
+            <div v-if="infer" class="evidence">
+              <span v-for="e in infer.evidence" :key="e" class="src-tag mono">{{ e }}</span>
               <span v-if="!infer.evidence.length" class="faint">未命中特征文件，请手动配置。</span>
             </div>
-                        <div v-if="hasSubs" class="subprojects">
-              <div class="flex items-center justify-between gap-2 mb-2">
-                <div class="infer-field__label">子项目（{{ subProjects.length }}）</div>
-                <div class="row row--gap">
-                  <Button variant="ghost" size='sm' @click="openAddSub">+ 添加</Button>
-                  <Button variant="ghost" size='sm' @click="syncSubProjects">{{ syncing ? '扫描中…' : '重新扫描' }}</Button>
-                  <Button variant="ghost" size='sm' @click="restoreIgnored">恢复忽略项</Button>
-                  <Button variant="ghost" size='sm' @click="toggleMultiDelete">{{ multiDelete ? '取消多选' : '多选删除' }}</Button>
-                  <Button variant="secondary" size='sm' v-if="selectedSub?.inferResult?.layout && selectedSub.inferResult.layout !== 'single'" @click="openExpandSub(selectedSub!.id)">展开子包</Button>
-                  <Button variant="ghost" size='sm' v-if="selectedSub" @click="ignoreSub(selectedSub.id)">忽略</Button>
-                  <Button variant="destructive" size='sm' v-if="selectedSub && !multiDelete" @click="removeSub(selectedSub.id)">删除</Button>
-                  <Button variant="destructive" size='sm' v-if="multiDelete" :disabled="!multiSelected.length" @click="deleteMultiSelected">删除({{ multiSelected.length }})</Button>
+
+            <div v-if="hasSubs" class="sub-block">
+              <div class="sub-toolbar">
+                <span class="sub-toolbar__label">子项目（{{ subProjects.length }}）</span>
+                <div class="sub-toolbar__acts">
+                  <button class="link" @click="openAddSub">+ 添加</button>
+                  <button class="link" @click="syncSubProjects">{{ syncing ? '扫描中…' : '重新扫描' }}</button>
+                  <button class="link" @click="restoreIgnored">恢复忽略项</button>
+                  <button class="link" @click="toggleMultiDelete">{{ multiDelete ? '取消多选' : '多选删除' }}</button>
+                  <button class="link" v-if="selectedSub?.inferResult?.layout && selectedSub.inferResult.layout !== 'single'" @click="openExpandSub(selectedSub!.id)">展开子包</button>
+                  <button class="link" v-if="selectedSub && !multiDelete" @click="ignoreSub(selectedSub.id)">忽略</button>
+                  <button class="link link--danger" v-if="selectedSub && !multiDelete" @click="removeSub(selectedSub.id)">删除</button>
+                  <button class="link link--danger" v-if="multiDelete" :disabled="!multiSelected.length" @click="deleteMultiSelected">删除({{ multiSelected.length }})</button>
                 </div>
               </div>
               <Tabs v-if="!multiDelete" v-model="selectedSubId">
@@ -600,7 +642,7 @@ async function deleteThisProject() {
                   </TabsTrigger>
                 </TabsList>
               </Tabs>
-              <div v-else class="flex flex-wrap gap-2">
+              <div v-else class="sub-multi">
                 <button v-for="s in subProjects" :key="s.id" class="sub-tab" :class="{ 'sub-tab--on': multiSelected.includes(s.id), 'sub-tab--danger': multiSelected.includes(s.id) }" @click="toggleMulti(s.id)">
                   <span class="stack" :class="`stack--${s.stackType}`">{{ s.stackType }}</span>
                   {{ s.name }}
@@ -609,8 +651,8 @@ async function deleteThisProject() {
               </div>
               <div class="hint">子项目路径：<span class="mono">{{ selectedSub?.path }}</span></div>
             </div>
-            <div v-else-if="layout !== 'single' && candidates.length" class="subprojects">
-              <div class="infer-field__label">
+            <div v-else-if="layout !== 'single' && candidates.length" class="sub-block">
+              <div class="sub-toolbar__label">
                 {{ layout === 'monorepo' ? 'Monorepo 子包' : '该目录下的独立项目' }} · 共 {{ candidates.length }} 个
               </div>
               <div v-for="c in candidates" :key="c.path" class="cand">
@@ -619,30 +661,29 @@ async function deleteThisProject() {
                 <span class="faint" style="font-size:var(--t-2xs)">{{ c.manifest }} · 产物 {{ c.artifactPath || '—' }}</span>
                 <span class="grow"></span>
               </div>
-              <Button size='sm' style="align-self:flex-start" @click="syncSubProjects">{{ syncing ? '生成中…' : '生成子项目' }}</Button>
+              <button class="btn btn--secondary btn--sm" style="align-self:flex-start" @click="syncSubProjects">{{ syncing ? '生成中…' : '生成子项目' }}</button>
               <span class="hint">点「生成子项目」把这些子目录登记为子项目，每个子项目可独立配置构建命令并挂载自己的部署目标。monorepo 也可不生成，直接用根目录构建命令（如 turbo run build）。</span>
             </div>
-            <div v-if="bf" class="field-row">
-              <template v-if="!hasSubs">
-                <label class="infer-field"><div class="infer-field__label">技术栈</div>
-                  <Select v-model="project.stackType">
-                    <SelectTrigger class="w-full"><SelectValue placeholder="" /></SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="vue">vue</SelectItem><SelectItem value="node">node</SelectItem><SelectItem value="php">php</SelectItem><SelectItem value="java">java</SelectItem><SelectItem value="unknown">unknown</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </label>
-                <label class="infer-field"><div class="infer-field__label">依赖策略</div>
-                  <Select v-model="project.depStrategy">
-                    <SelectTrigger class="w-full"><SelectValue placeholder="" /></SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="remote">远端安装</SelectItem><SelectItem value="local">本地随包上传</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </label>
-              </template>
-              <label class="infer-field"><div class="infer-field__label">包管理器</div><Input class="mono" v-model="bf.packageManager" placeholder="npm / pnpm / yarn / maven..." /></label>
+
+            <div v-if="bf && !hasSubs" class="field-row">
+              <label class="infer-field"><div class="infer-field__label">技术栈</div>
+                <Select v-model="project.stackType">
+                  <SelectTrigger class="w-full"><SelectValue placeholder="" /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="vue">vue</SelectItem><SelectItem value="node">node</SelectItem><SelectItem value="php">php</SelectItem><SelectItem value="java">java</SelectItem><SelectItem value="unknown">unknown</SelectItem>
+                  </SelectContent>
+                </Select>
+              </label>
+              <label class="infer-field"><div class="infer-field__label">依赖策略</div>
+                <Select v-model="project.depStrategy">
+                  <SelectTrigger class="w-full"><SelectValue placeholder="" /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="remote">远端安装</SelectItem><SelectItem value="local">本地随包上传</SelectItem>
+                  </SelectContent>
+                </Select>
+              </label>
             </div>
+
             <BuildConfigFields
               v-if="bf"
               :config="bf"
@@ -655,50 +696,93 @@ async function deleteThisProject() {
             <Alert v-if="infer?.warnings?.length && !hasSubs"><AlertDescription><div v-for="w in infer.warnings" :key="w">{{ w }}</div></AlertDescription></Alert>
             <div v-if="preview" class="cmd-block"><div v-for="(c,i) in preview" :key="i" class="cmd-block__row"><span class="cmd-block__cwd">{{ i+1 }}</span><span class="cmd-block__cmd grow">{{ c }}</span></div></div>
           </div>
-        </div>
+        </section>
 
-        <div class="card">
-          <div class="card__head"><div class="card__title">目标{{ hasSubs && selectedSub ? ` · ${selectedSub.name}` : '' }} <Badge>{{ targetsInView.length }}</Badge></div><Button variant="secondary" size='sm' @click="openTarget()">+ 添加目标</Button></div>
-          <div class="card__body" style="display:flex;flex-direction:column;gap:var(--s-2)">
-            <div v-if="!targetsInView.length" class="empty" style="padding:var(--s-6)"><div class="empty__title">还没有目标</div><div class="empty__desc">先在「服务器」页配好主机，再在这里只填目录。</div></div>
-            <div v-for="t in targetsInView" :key="t.id" class="target">
-              <div class="target__main">
-                <div class="target__name">{{ t.name }} <Badge :variant="envVariant(t.envTag)">{{ envLabel(t.envTag) }}</Badge></div>
-                <div class="target__addr">{{ serverName(t.serverId) }} · <span class="mono">{{ t.remoteDir }}</span> · {{ t.deployMode==='versioned'?'版本目录':'覆盖' }}</div>
-                <div v-if="t.buildConfig?.buildCmd || t.buildConfig?.artifactPath" class="target__addr">
-                  构建：<span class="mono">{{ t.buildConfig?.buildCmd || '继承项目' }}</span>
-                  · 产物：<span class="mono">{{ t.buildConfig?.artifactPath || '继承项目' }}</span>
+        <section class="sec">
+          <div class="sec-head">
+            <span class="sec-head__n">02</span><span class="sec-head__t">部署目标</span><span class="sec-head__line"></span>
+            <button class="link" @click="openTarget()">+ 添加目标</button>
+          </div>
+          <div v-if="!targetsInView.length" class="sec-card">
+            <div class="empty" style="padding:28px 20px"><div class="empty__title">还没有目标</div><div class="empty__desc">先在「服务器」页配好主机，再在这里只填目录。</div></div>
+          </div>
+          <div v-else class="sec-card sec-card--flush">
+            <div v-for="t in targetsInView" :key="t.id" class="target-row">
+              <div class="target-main">
+                <div class="target-title">
+                  {{ t.name }}
+                  <span class="env-tag">{{ envLabel(t.envTag) }}</span>
+                  <span class="target-state" :class="`target-state--${targetState(t).cls}`">{{ targetState(t).label }}</span>
                 </div>
+                <div class="target-meta">{{ serverName(t.serverId) }} · <span class="mono">{{ t.remoteDir }}</span> · {{ t.deployMode==='versioned'?'版本目录':'覆盖模式' }} · 第 {{ targetDeployCount(t) }} 次部署</div>
               </div>
-              <div class="row row--gap">
-                <Button variant="ghost" size='sm' @click="openRecords(t)">记录</Button>
-                <Button variant="ghost" size='sm' @click="openTarget(t)">编辑</Button>
-                <Button variant="ghost" size='sm' @click="removeTarget(t.id)">删除</Button>
-                <Button size='sm' @click="deployTarget(t.id)">部署</Button>
+              <div class="target-cmd mono">{{ targetCmd(t) }}</div>
+              <div class="target-acts">
+                <button class="link" @click="openRecords(t)">记录</button>
+                <button class="link" @click="openTarget(t)">编辑</button>
+                <button class="link link--danger row-del" @click="removeTarget(t.id)">删除</button>
+                <button class="btn btn--soft btn--sm" @click="deployTarget(t.id)">部署</button>
               </div>
             </div>
           </div>
-        </div>
+        </section>
+
+        <section class="sec">
+          <div class="sec-head">
+            <span class="sec-head__n">03</span><span class="sec-head__t">最近部署</span><span class="sec-head__line"></span>
+            <button class="link" @click="router.push('/releases')">查看全部 ›</button>
+          </div>
+          <div v-if="!recentRuns.length" class="sec-card">
+            <div class="empty" style="padding:24px 20px"><div class="empty__desc">还没有部署记录。</div></div>
+          </div>
+          <div v-else class="sec-card sec-card--flush">
+            <div class="run-head">
+              <span class="rh rh--ver">版本</span><span class="rh rh--tgt">目标</span><span class="rh rh--dur">耗时</span><span class="rh rh--st">状态</span><span class="rh rh--time">时间</span>
+            </div>
+            <div v-for="r in recentRuns.slice(0,3)" :key="r.id" class="run-row" @click="goRun(r.id)">
+              <span class="rr rr--ver mono">{{ runVersion(r) }}</span>
+              <span class="rr rr--tgt">{{ store.targetById[r.targetId]?.name || '目标' }}</span>
+              <span class="rr rr--dur mono">{{ r.finishedAt ? fmtMs(r.finishedAt - r.startedAt) : '—' }}</span>
+              <span class="rr rr--st"><span class="status-dot" :class="r.status==='SUCCESS'?'status-dot--ok':r.status==='FAILED'?'status-dot--fail':'status-dot--off'">{{ runStatusMeta(r.status, r.type === 'rollback').t }}</span></span>
+              <span class="rr rr--time mono">{{ fmtTimeShort(r.startedAt) }}</span>
+            </div>
+          </div>
+        </section>
       </div>
 
-      <div class="detail__col">
-        <div class="card">
-          <div class="card__head"><div class="card__title">项目信息</div></div>
-          <div class="card__body" style="display:flex;flex-direction:column;gap:var(--s-3)">
-            <label class="field"><span class="label">名称</span><Input v-model="project.name" /></label>
-            <label class="field"><span class="label">根目录</span>
-              <div class="row row--gap">
-                <Input class="mono grow" v-model="project.rootPath" list="recent-roots-detail" />
-                <datalist id="recent-roots-detail">
-                  <option v-for="r in recentRoots" :key="r" :value="r">{{ r }}</option>
-                </datalist>
-                <Button variant="secondary" size='sm' @click="browseRoot">浏览…</Button>
-              </div>
-            </label>
-            <div class="hint">版本备份位置在「目标」设置里按目标选择（本地版本库 / 线上目标目录）。路径、命令、版本号等技术数据使用等宽字体显示。</div>
-          </div>
+      <aside class="detail__col detail__col--rail">
+        <section class="rail-card">
+          <div class="rail-head"><span class="rail-label">PROJECT <em>/ 项目信息</em></span><span class="rail-meta">编辑中</span></div>
+          <label class="field"><span class="label">名称</span><Input v-model="project.name" /></label>
+          <label class="field"><span class="label">根目录</span>
+            <div class="row row--gap">
+              <Input class="mono grow" v-model="project.rootPath" list="recent-roots-detail" />
+              <datalist id="recent-roots-detail">
+                <option v-for="r in recentRoots" :key="r" :value="r">{{ r }}</option>
+              </datalist>
+              <button class="btn btn--outline btn--sm" @click="browseRoot">浏览…</button>
+            </div>
+          </label>
+          <div class="rail-note">版本备份在 Application Support/ldp/artifacts/项目ID 下，删项目不会删版本。</div>
+        </section>
+
+        <section class="rail-card">
+          <div class="rail-head"><span class="rail-label">RETENTION <em>/ 保留与用量</em></span></div>
+          <div class="kv"><span>本地版本</span><b>{{ releaseCount }} 个</b></div>
+          <div class="kv"><span>保留策略</span><b>{{ store.settings.keepReleases }} 个 / {{ store.settings.autoCleanup ? '自动清理' : '手动清理' }}</b></div>
+          <div class="kv"><span>项目占用</span><b>{{ fmtBytes(projectBytes) }}</b></div>
+        </section>
+
+        <div class="info-box info-box--accent">
+          <div class="info-box__k mono">版本目录模式</div>
+          <div class="info-box__d"><span class="mono">{{ targetsInView[0]?.remoteDir || '/www/shop' }}</span> 是指向 releases/版本号的软链，部署只新建目录再切链，回滚也只切链。</div>
         </div>
-      </div>
+
+        <div class="info-box info-box--danger">
+          <div class="info-box__k mono">DANGER <span>/ 危险操作</span></div>
+          <div class="info-box__d">删除项目只移除配置和 {{ targets.length }} 个目标，本地版本库与远端目录都保留。</div>
+        </div>
+      </aside>
     </div>
 
     <TargetDrawer
@@ -717,6 +801,7 @@ async function deleteThisProject() {
       @update:open="showTargetDrawer = $event"
       @save="saveTarget"
       @preview="previewTarget"
+      @remove="editingTarget?.id && (showTargetDrawer = false, removeTarget(editingTarget.id))"
     />
 
     <RecordsDialog
@@ -784,26 +869,87 @@ async function deleteThisProject() {
 </template>
 
 <style scoped>
-.body { padding: var(--s-6) var(--s-7) var(--s-8); }
-.detail { display:grid; grid-template-columns:minmax(0,1fr) 360px; gap:var(--s-5); align-items:start; }
-.detail__col { display:flex; flex-direction:column; gap:var(--s-4); }
+.page-wrap { padding: 22px var(--s-9) 4px; display:flex; flex-direction:column; gap:10px; }
+.crumb { display:flex; align-items:center; gap:7px; font-size:10px; letter-spacing:.04em; color:var(--text-tertiary); }
+.crumb-back, .crumb-link { border:0; background:transparent; padding:0; font-family:inherit; font-size:10px; color:var(--text-tertiary); cursor:pointer; letter-spacing:inherit; }
+.crumb-link:hover { color:var(--text-primary); }
+.crumb-sep { color:var(--text-disabled); }
+.title-row { display:flex; align-items:center; gap:10px; flex-wrap:wrap; min-height:46px; }
+.page-title { font-size:40px; line-height:1.15; font-weight:500; letter-spacing:-.025em; margin:0; color:var(--text-primary); }
+.grow { flex:1; }
+.detail-meta { display:flex; flex-wrap:wrap; align-items:center; gap:6px; font-size:10.5px; color:var(--text-tertiary); }
+.meta-sep { color:var(--text-disabled); }
+.saved-ok { font-size:var(--t-xs); color:var(--success); }
+.link-danger { border:0; background:transparent; padding:0; font-family:inherit; font-size:var(--t-xs); color:var(--danger); cursor:pointer; }
+.link-danger:hover { text-decoration:underline; }
+.body { padding: 18px var(--s-9) 24px; }
+.detail { display:grid; grid-template-columns:minmax(0,1fr) 328px; gap:24px; align-items:start; }
+.detail__col { display:flex; flex-direction:column; gap:20px; min-width:0; }
+.detail__col--rail { gap:14px; }
 .field { display:flex; flex-direction:column; gap:var(--s-2); }
-.field-row { display:grid; grid-template-columns:1fr 1fr; gap:var(--s-4); }
-.infer-field { display:flex; flex-direction:column; gap:var(--s-2); }
-.infer-field__label { font-size:var(--t-sm); color:var(--text-secondary); font-weight:500; }
-.target { display:flex; align-items:center; gap:var(--s-3); padding:var(--s-3) var(--s-4); background:var(--bg-inset); border:1px solid var(--border-subtle); border-radius:var(--r-sm); }
-.target__main { flex:1; min-width:0; }
-.target__name { font-size:var(--t-base); font-weight:500; display:flex; align-items:center; gap:var(--s-2); }
-.target__addr { font-family:var(--font-mono); font-size:var(--t-2xs); color:var(--text-tertiary); margin-top:2px; }
-.build-override { display:flex; flex-direction:column; padding:var(--s-3) var(--s-4); background:var(--bg-inset); border:1px solid var(--border-subtle); border-radius:var(--r-sm); }
-.subprojects { display:flex; flex-direction:column; gap:var(--s-2); padding:var(--s-3) var(--s-4); background:var(--bg-inset); border:1px dashed var(--border-default); border-radius:var(--r-sm); }
-.sub-tab { display:flex; align-items:center; gap:var(--s-2); padding:5px var(--s-3); border-radius:var(--r-sm); border:1px solid var(--border-default); background:var(--bg-base); color:var(--text-secondary); cursor:pointer; font-size:var(--t-sm); font-family:inherit; }
+.field-row { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+.infer-field { display:flex; flex-direction:column; gap:6px; }
+.infer-field__label { font-size:var(--t-xs); color:var(--text-secondary); font-weight:500; }
+.sec { display:flex; flex-direction:column; gap:10px; }
+.sec-card { background:var(--bg-surface); border:1px solid var(--border-default); border-radius:var(--r-md); padding:16px 20px; display:flex; flex-direction:column; gap:14px; }
+.sec-card--flush { padding:0; gap:0; overflow:hidden; }
+.ident-head { display:flex; align-items:center; gap:12px; }
+.ident-title { font-size:17px; font-weight:600; letter-spacing:-.015em; color:var(--text-primary); }
+.conf-pill { display:inline-flex; align-items:center; height:20px; padding:0 8px; border-radius:4px; background:var(--accent-weak); border:1px solid var(--accent-border); font-family:var(--font-mono); font-size:9.5px; color:var(--accent); }
+.conf-pill--medium { background:var(--warning-weak); border-color:var(--warning-border); color:var(--warning); }
+.conf-pill--low { background:var(--bg-inset); border-color:var(--border-default); color:var(--text-tertiary); }
+.evidence { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
+.sub-block { display:flex; flex-direction:column; gap:10px; padding:12px 14px; background:var(--bg-inset); border:1px solid var(--border-subtle); border-radius:var(--r-sm); }
+.sub-toolbar { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; }
+.sub-toolbar__label { font-size:var(--t-xs); font-weight:500; color:var(--text-secondary); }
+.sub-toolbar__acts { display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
+.sub-multi { display:flex; flex-wrap:wrap; gap:6px; }
+.sub-tab { display:flex; align-items:center; gap:6px; padding:5px 9px; border-radius:var(--r-sm); border:1px solid var(--border-default); background:var(--bg-surface); color:var(--text-secondary); cursor:pointer; font-size:var(--t-xs); font-family:inherit; }
 .sub-tab:hover { border-color:var(--border-strong); color:var(--text-primary); }
-.sub-tab--on { background:var(--bg-active); border-color:var(--accent-border); color:var(--text-primary); }
+.sub-tab--on { background:var(--accent-weak); border-color:var(--accent-border); color:var(--text-primary); }
 .sub-tab--danger { border-color:color-mix(in srgb, var(--danger) 55%, transparent); }
-.cand { display:flex; align-items:center; gap:var(--s-3); font-size:var(--t-sm); }
+.cand { display:flex; align-items:center; gap:10px; font-size:var(--t-sm); }
 .cand__path { font-size:var(--t-xs); }
-.saved-ok { color:var(--success); font-size:var(--t-sm); font-weight:500; }
-.rec-path { font-size:var(--t-2xs); color:var(--text-tertiary); max-width:280px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.ver-live { font-size:var(--t-2xs); color:var(--success); }
+.target-row { display:flex; align-items:center; gap:16px; padding:16px 20px; border-bottom:1px solid var(--border-subtle); }
+.target-row:last-child { border-bottom:none; }
+.target-row:hover { background:var(--bg-inset); }
+.target-main { flex:1; min-width:0; }
+.target-title { display:flex; align-items:center; gap:8px; font-size:var(--t-base); font-weight:600; color:var(--text-primary); }
+.env-tag { padding:1px 5px; border-radius:3px; background:var(--accent-weak); border:1px solid var(--accent-border); font-family:var(--font-mono); font-size:9px; font-weight:500; color:var(--accent); }
+.target-state { font-size:10px; font-weight:500; }
+.target-state--ok { color:var(--success); }
+.target-state--warn { color:var(--warning); }
+.target-state--off { color:var(--text-disabled); }
+.target-meta { margin-top:5px; font-size:10.5px; color:var(--text-tertiary); }
+.target-cmd { flex:none; max-width:210px; font-size:10px; color:var(--text-disabled); text-align:right; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.target-acts { flex:none; display:flex; align-items:center; gap:10px; }
+.target-acts .btn { margin-left:2px; }
+.row-del { opacity:0; transition:opacity var(--dur-fast) var(--ease); }
+.target-row:hover .row-del { opacity:1; }
+.run-head { display:flex; align-items:center; gap:16px; padding:8px 20px; border-bottom:1px solid var(--border-subtle); font-family:var(--font-mono); font-size:9.5px; letter-spacing:.05em; color:var(--text-tertiary); }
+.rh--ver { flex:1; } .rh--tgt { width:200px; } .rh--dur { width:80px; } .rh--st { width:90px; } .rh--time { width:100px; }
+.run-row { display:flex; align-items:center; gap:16px; padding:11px 20px; border-bottom:1px solid var(--border-subtle); cursor:pointer; }
+.run-row:last-child { border-bottom:none; }
+.run-row:hover { background:var(--bg-inset); }
+.rr { font-size:var(--t-xs); color:var(--text-secondary); }
+.rr--ver { flex:1; color:var(--text-primary); font-size:var(--t-sm); }
+.rr--tgt { width:200px; }
+.rr--dur { width:80px; color:var(--text-tertiary); }
+.rr--st { width:90px; }
+.rr--time { width:100px; color:var(--text-tertiary); }
+.rail-card { background:var(--bg-surface); border:1px solid var(--border-default); border-radius:var(--r-md); padding:16px 18px; display:flex; flex-direction:column; gap:12px; }
+.rail-head { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.rail-label { font-family:var(--font-mono); font-size:10px; letter-spacing:.06em; color:var(--text-secondary); }
+.rail-label em { font-style:normal; color:var(--text-tertiary); letter-spacing:.02em; }
+.rail-meta { font-size:10px; color:var(--text-disabled); }
+.rail-note { font-size:10px; line-height:1.6; color:var(--text-disabled); }
+.kv { display:flex; align-items:center; justify-content:space-between; gap:12px; font-size:var(--t-xs); color:var(--text-secondary); }
+.kv b { font-weight:500; color:var(--text-primary); font-family:var(--font-mono); font-size:var(--t-xs); }
+.info-box { padding:12px 14px; border-radius:var(--r-sm); border:1px solid var(--border-default); }
+.info-box--accent { background:var(--accent-weak); border-color:var(--accent-border); }
+.info-box--danger { background:var(--danger-weak); border-color:var(--danger-border); }
+.info-box__k { font-size:9.5px; letter-spacing:.05em; color:var(--accent); margin-bottom:5px; }
+.info-box--danger .info-box__k { color:var(--danger); }
+.info-box__k span { color:var(--text-tertiary); }
+.info-box__d { font-size:10.5px; line-height:1.6; color:var(--text-secondary); }
 </style>

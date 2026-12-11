@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
@@ -82,30 +81,31 @@ const pickerTitle = props.monorepo ? '选择产物目录 / 文件' : '选择产�
 </script>
 
 <template>
-  <div class="flex flex-col gap-3">
-    <div v-if="showInstallToggle" class="flex flex-col gap-1">
+  <div class="bcf">
+    <div v-if="showInstallToggle" class="install-row">
       <Checkbox :model-value="config.runInstall !== false" @update:model-value="(v: any) => config.runInstall = v">执行安装命令</Checkbox>
-      <span class="hint">本地依赖已安装时可关闭，部署时会跳过安装步骤（命令仍保留）。</span>
+      <Input :model-value="String(config.installCmd ?? '')" @update:model-value="(v: any) => config.installCmd = v" :disabled="config.runInstall === false" class="mono install-input" placeholder="如 pnpm install --frozen-lockfile" />
     </div>
-    <label class="field"><span class="label">安装命令</span>
-      <Input :model-value="String(config.installCmd ?? '')" @update:model-value="(v: any) => config.installCmd = v" :disabled="config.runInstall === false" class="mono" placeholder="如 pnpm install --frozen-lockfile" />
-    </label>
-    <label class="field"><span class="label">构建命令</span>
-      <Select :model-value="String(config.buildCmd ?? '')" @update:model-value="pickBuild">
-        <SelectTrigger class="w-full"><SelectValue :placeholder="loading ? '读取配置中…' : '从配置文件选择命令…'" /></SelectTrigger>
-        <SelectContent>
-          <SelectItem v-for="o in options" :key="o.cmd" :value="o.cmd">{{ o.label }}（{{ o.source }}）</SelectItem>
-          <SelectItem v-if="config.buildCmd && !options.some(o => o.cmd === config.buildCmd)" :value="String(config.buildCmd)">自定义 / 已失效：{{ config.buildCmd }}</SelectItem>
-        </SelectContent>
-      </Select>
-      <Input :model-value="String(config.buildCmd ?? '')" @update:model-value="(v: any) => config.buildCmd = v" class="mono mt-2" placeholder="选择后仍可手动修改，如 pnpm build" />
-    </label>
-    <label class="field"><span class="label">产物路径</span>
-      <div class="flex gap-2">
-        <Input :model-value="String(config.artifactPath ?? '')" @update:model-value="(v: any) => config.artifactPath = v" class="mono grow" placeholder="dist / build / target..." />
-        <Button v-if="browseRoot" variant="secondary" @click="openPicker('main')">浏览…</Button>
-      </div>
-    </label>
+    <div class="build-grid">
+      <label class="field"><span class="label">构建命令</span>
+        <Input
+          list="bcf-build-cmds"
+          :model-value="String(config.buildCmd ?? '')"
+          @update:model-value="(v: any) => { config.buildCmd = v; pickBuild(v) }"
+          class="mono"
+          :placeholder="loading ? '读取配置中…' : '如 pnpm build'"
+        />
+        <datalist id="bcf-build-cmds">
+          <option v-for="o in options" :key="o.cmd" :value="o.cmd">{{ o.label }}（{{ o.source }}）</option>
+        </datalist>
+      </label>
+      <label class="field"><span class="label">产物目录</span>
+        <div class="flex gap-2">
+          <Input :model-value="String(config.artifactPath ?? '')" @update:model-value="(v: any) => config.artifactPath = v" class="mono grow" placeholder="dist / build / target..." />
+          <Button v-if="browseRoot" variant="outline" size='sm' @click="openPicker('main')">浏览…</Button>
+        </div>
+      </label>
+    </div>
 
     <!-- monorepo：多组命令 + 产物路径 -->
     <div v-if="monorepo" class="variants">
@@ -136,13 +136,19 @@ const pickerTitle = props.monorepo ? '选择产物目录 / 文件' : '选择产�
 </template>
 
 <style scoped>
-.field { display:flex; flex-direction:column; gap:var(--s-2); }
+.bcf { display:flex; flex-direction:column; gap:14px; }
+.field { display:flex; flex-direction:column; gap:6px; }
 .hint { font-size:var(--t-xs); color:var(--text-tertiary); }
 .mono { font-family:var(--font-mono); }
-.mt-2 { margin-top:var(--s-2); }
 .grow { flex:1; }
+.install-row { display:flex; align-items:center; gap:12px; }
+.install-row :deep(button[role="checkbox"]) { flex:none; }
+.install-row > span, .install-row label { flex:none; font-size:var(--t-xs); color:var(--text-secondary); }
+.install-input { height:30px; font-size:var(--t-xs); }
+.build-grid { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
 .variants { display:flex; flex-direction:column; gap:var(--s-2); padding:var(--s-3) var(--s-4); background:var(--bg-inset); border:1px dashed var(--border-default); border-radius:var(--r-sm); }
 .row--between { display:flex; justify-content:space-between; align-items:center; }
 .vrow { display:grid; grid-template-columns:1fr 1fr auto auto; gap:var(--s-2); align-items:center; }
 .flex { display:flex; }
+.gap-2 { gap:8px; }
 </style>

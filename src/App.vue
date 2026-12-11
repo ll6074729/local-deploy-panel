@@ -21,6 +21,19 @@ const isMac = /Macintosh|Mac OS/i.test(navigator.userAgent)
 
 // 应用版本（动态读取，避免发版时漏改 UI 里的写死版本号）
 const appVersion = ref('v0.1.0')
+
+// ---- 明暗主题 ----
+const theme = ref<'dark' | 'light'>(
+  (typeof localStorage !== 'undefined' && localStorage.getItem('ldp-theme')) === 'dark' ? 'dark' : 'light',
+)
+function applyTheme() {
+  if (theme.value === 'light') document.documentElement.setAttribute('data-theme', 'light')
+  else document.documentElement.removeAttribute('data-theme')
+  try { localStorage.setItem('ldp-theme', theme.value) } catch { /* 忽略 */ }
+}
+function toggleTheme() { theme.value = theme.value === 'dark' ? 'light' : 'dark'; applyTheme() }
+applyTheme()
+
 onMounted(() => {
   import('@tauri-apps/api/app').then(m => m.getVersion()).then(v => { if (v) appVersion.value = `v${v}` }).catch(() => {})
 })
@@ -74,10 +87,10 @@ async function onRunEvent(e: { type: string; runId: string; status?: string; mes
 }
 
 const nav = [
-  { to: '/projects', label: '项目', icon: '◼' },
-  { to: '/servers', label: '服务器', icon: '▦' },
-  { to: '/releases', label: '版本管理', icon: '◫' },
-  { to: '/settings', label: '设置', icon: '⚙' },
+  { to: '/projects', label: '项目' },
+  { to: '/servers', label: '服务器' },
+  { to: '/releases', label: '版本管理' },
+  { to: '/settings', label: '设置' },
 ]
 </script>
 
@@ -87,7 +100,10 @@ const nav = [
       <!-- 左侧留白给系统红绿灯按钮（位置由 tauri.conf.json 的 trafficLightPosition 决定） -->
       <div class="titlebar__lights-space" data-tauri-drag-region></div>
       <div class="titlebar__name" data-tauri-drag-region>本地部署面板</div>
-      <div class="titlebar__tools"><Badge variant="outline">macOS · Apple Silicon</Badge></div>
+      <div class="titlebar__tools">
+        <button class="theme-btn" :title="theme === 'dark' ? '切换到浅色' : '切换到深色'" @click="toggleTheme">{{ theme === 'dark' ? '☀' : '☾' }}</button>
+        <span class="titlebar__meta">macOS · Apple Silicon</span>
+      </div>
     </header>
     <div class="app-body">
       <aside class="side">
@@ -95,22 +111,24 @@ const nav = [
           <img :src="appIcon" class="side__logo" alt="本地部署面板" />
           <div>
             <div class="side__name">本地部署面板</div>
-            <div class="side__ver">{{ appVersion }} · macOS</div>
+            <div class="side__ver">{{ appVersion }} · 本机</div>
           </div>
         </div>
         <div class="side__label"><span>导航</span></div>
-        <RouterLink v-for="n in nav" :key="n.to" :to="n.to" class="side__item" :class="{ 'is-on': route.path.startsWith(n.to) }">
-          <span style="width:18px;text-align:center;color:var(--text-tertiary)">{{ n.icon }}</span>
+        <RouterLink v-for="(n, i) in nav" :key="n.to" :to="n.to" class="side__item" :class="{ 'is-on': route.path.startsWith(n.to) }">
+          <span class="side__idx">{{ String(i + 1).padStart(2, '0') }}</span>
           <span>{{ n.label }}</span>
         </RouterLink>
         <div class="side__foot">
-          <div class="side__label"><span>状态</span></div>
-          <button v-if="update" class="side__item side__update" @click="openRelease" title="点击前往下载">
+          <button v-if="update" class="side__update" @click="openRelease" title="点击前往下载">
             <Badge variant="accent" dot>新版本 v{{ update.latestVersion }}</Badge>
           </button>
-          <div class="side__item" style="cursor:default">
-            <Badge variant="success" dot>本机运行</Badge>
+          <div class="side__status">
+            <span class="side__pulse"></span>
+            <span class="side__status-label">运行中</span>
+            <span class="side__status-meta mono">本机</span>
           </div>
+          <div class="side__note">数据只在本机 · 不上传</div>
         </div>
       </aside>
       <main class="main">
@@ -129,7 +147,10 @@ const nav = [
 .titlebar { height:var(--titlebar-h); flex:none; display:flex; align-items:center; gap:var(--s-3); padding:0 var(--s-4); background:var(--bg-surface); border-bottom:1px solid var(--border-subtle); }
 .titlebar__lights-space { flex:none; width:66px; }
 .titlebar__name { font-size:var(--t-sm); font-weight:600; color:var(--text-primary); }
-.titlebar__tools { margin-left:auto; display:flex; justify-content:flex-end; }
+.titlebar__tools { margin-left:auto; display:flex; align-items:center; gap:var(--s-3); justify-content:flex-end; }
+.titlebar__meta { font-family:var(--font-mono); font-size:var(--t-2xs); letter-spacing:.04em; color:var(--text-tertiary); }
+.theme-btn { width:22px; height:22px; border-radius:var(--r-sm); border:1px solid transparent; background:transparent; color:var(--text-tertiary); font-size:12px; line-height:1; cursor:pointer; display:grid; place-items:center; }
+.theme-btn:hover { color:var(--text-primary); border-color:var(--border-default); background:var(--bg-hover); }
 .app-body { flex:1; min-height:0; display:flex; }
 .side { width: var(--sidebar-w); flex:none; background:var(--bg-surface); border-right:1px solid var(--border-subtle); display:flex; flex-direction:column; padding: var(--s-3) 0; }
 .side__brand { display:flex; align-items:center; gap:var(--s-2); padding: var(--s-2) var(--s-4) var(--s-4); }
@@ -137,10 +158,18 @@ const nav = [
 .side__name { font-size:var(--t-base); font-weight:600; }
 .side__ver { font-size:var(--t-2xs); color:var(--text-tertiary); }
 .side__label { padding: var(--s-3) var(--s-4) var(--s-2); font-size:var(--t-2xs); letter-spacing:.08em; text-transform:uppercase; color:var(--text-disabled); font-weight:600; display:flex; justify-content:space-between; }
-.side__item { display:flex; align-items:center; gap:var(--s-3); margin:1px var(--s-2); padding:6px var(--s-3); border-radius:var(--r-sm); font-size:var(--t-base); color:var(--text-secondary); text-decoration:none; }
+.side__item { display:flex; align-items:center; gap:10px; height:30px; margin:1px var(--s-2); padding:0 var(--s-3); border-radius:var(--r-sm); font-size:var(--t-base); color:var(--text-secondary); text-decoration:none; transition:background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
 .side__item:hover { background:var(--bg-hover); color:var(--text-primary); }
-.side__item.is-on { background:var(--bg-active); color:var(--text-primary); }
-.side__update { border:0; width:calc(100% - var(--s-4)); text-align:left; cursor:pointer; font-family:inherit; }
-.side__foot { margin-top:auto; padding-top:var(--s-3); border-top:1px solid var(--border-subtle); }
+.side__item.is-on { background:var(--accent-weak); color:var(--text-primary); }
+.side__idx { width:18px; font-family:var(--font-mono); font-size:var(--t-2xs); color:var(--text-tertiary); }
+.side__item.is-on .side__idx { color:var(--accent); }
+.side__update { border:0; display:flex; align-items:center; margin:0 var(--s-2) var(--s-2); padding:4px var(--s-3); background:transparent; text-align:left; cursor:pointer; font-family:inherit; border-radius:var(--r-sm); }
+.side__update:hover { background:var(--bg-hover); }
+.side__foot { margin-top:auto; padding:var(--s-3) var(--s-4) 0; border-top:1px solid var(--border-subtle); display:flex; flex-direction:column; gap:4px; }
+.side__status { display:flex; align-items:center; gap:7px; font-size:var(--t-sm); color:var(--text-secondary); }
+.side__pulse { width:6px; height:6px; border-radius:50%; background:var(--success); box-shadow:0 0 0 3px var(--success-weak); flex:none; }
+.side__status-label { color:var(--text-primary); }
+.side__status-meta { margin-left:auto; font-size:var(--t-2xs); color:var(--text-tertiary); }
+.side__note { font-size:var(--t-2xs); color:var(--text-disabled); padding-left:13px; }
 .main { flex:1; min-width:0; min-height:0; overflow:auto; }
 </style>

@@ -152,7 +152,23 @@ function mock(cmd: string, args?: any): any {
   if (cmd === 'list_sub_projects') return mockSubs.filter(s => s.projectId === args?.projectId)
   if (cmd === 'sync_sub_projects') return mockSubs.filter(s => s.projectId === args?.projectId)
   if (cmd === 'list_build_commands') return mockBuildOptions
-  if (cmd === 'infer_project') return mockInfer
+  if (cmd === 'infer_project') {
+    const p = String(args?.rootPath || '').replace(/\/+$/, '')
+    const m = p.match(/\/apps\/([^/]+)$/)
+    if (!m) return mockInfer
+    const name = m[1]
+    const isApi = name === 'api'
+    return {
+      ...mockInfer,
+      stack: isApi ? 'node' : 'vue',
+      layout: 'single',
+      candidates: [],
+      confidence: 'high',
+      evidence: ['package.json', 'vite.config.ts', 'tsconfig.json', 'pnpm-lock.yaml'],
+      buildCmd: { value: `pnpm --filter ${name} build`, source: 'package.json scripts', confidence: 'high', customized: false },
+      artifactPath: { value: 'dist', source: 'vite.config.ts', confidence: 'medium', customized: false },
+    }
+  }
   if (cmd === 'preview_commands') return ['pnpm install --frozen-lockfile', 'pnpm --filter shop-web build', 'tar -czf app.tar.gz apps/shop-web/dist', 'scp app.tar.gz deploy@203.0.113.10:/www/shop', 'ssh deploy@203.0.113.10 "pm2 restart shop"']
   if (cmd === 'get_settings') return { keepReleases: 3, logKeepDays: 30, diskThresholdGb: 20, releaseDir: '/Users/demo/Library/Application Support/Local Deploy Panel/releases', autoCleanup: true }
   if (cmd === 'get_diagnostics') return 'LDP dev mock\nmacOS 14.5 · Apple Silicon\nnode v22.0.0 · pnpm 9.0.0'
@@ -161,5 +177,23 @@ function mock(cmd: string, args?: any): any {
   if (cmd === 'get_server_refs') return []
   if (cmd === 'test_server') return { ok: true, message: 'ok', fingerprint: 'SHA256:mock' }
   if (cmd === 'pick_directory') return '/Users/demo/ecommerce'
+  if (cmd === 'start_deploy' || cmd === 'start_rollback') {
+    const target = mockTargets.find(t => t.id === args?.targetId)
+    const base = mockRuns[0]
+    const now = Date.now()
+    const run: DeployRun = {
+      ...base,
+      id: 'run-' + now + '-' + Math.random().toString(36).slice(2, 6),
+      projectId: target?.projectId || base.projectId,
+      targetId: args?.targetId || base.targetId,
+      type: cmd === 'start_rollback' ? 'rollback' : 'deploy',
+      status: 'SUCCESS',
+      startedAt: now - 32000,
+      finishedAt: now,
+    }
+    mockRuns.unshift(run)
+    return run
+  }
+  if (cmd === 'abort_deploy' || cmd === 'delete_run_log' || cmd === 'delete_releases' || cmd === 'delete_run') return undefined
   return null
 }

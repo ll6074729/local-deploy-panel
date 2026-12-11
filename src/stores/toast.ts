@@ -19,8 +19,9 @@ export const useToastStore = defineStore('toast', () => {
     const id = ++seq
     items.value.push({ id, kind, title, detail, runId })
     if (items.value.length > 4) items.value.shift()
-    const ttl = kind === 'error' ? 9000 : kind === 'success' ? 6000 : 4000
-    window.setTimeout(() => dismiss(id), ttl)
+    // 失败提示不自动消失，需手动关闭（设计规范）
+    const ttl = kind === 'error' ? 0 : kind === 'success' ? 6000 : 4000
+    if (ttl > 0) window.setTimeout(() => dismiss(id), ttl)
     return id
   }
 
