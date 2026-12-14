@@ -31,7 +31,7 @@ export const api = {
   saveSubProject: (sub: Partial<SubProject>) => call<SubProject>('save_sub_project', { sub }),
   deleteSubProject: (id: string) => call<void>('delete_sub_project', { id }),
   syncSubProjects: (projectId: string) => call<SubProject[]>('sync_sub_projects', { projectId }),
-  listInnerCandidates: (id: string) => call<{ path: string; name: string; stack: string; manifest: string; buildCmd: string; artifactPath: string; defaultChecked: boolean }[]>('list_inner_candidates', { id }),
+  listInnerCandidates: (id: string) => call<{ path: string; name: string; stack: string; manifest: string; buildCmd: string; artifactPath: string; defaultChecked: boolean; kind?: string; runtime?: string; reason?: string }[]>('list_inner_candidates', { id }),
   expandSubProject: (id: string, selected?: string[]) => call<SubProject[]>('expand_sub_project', { id, selected }),
   restoreIgnored: (projectId: string) => call<SubProject[]>('restore_ignored', { projectId }),
   listBuildCommands: (rootPath: string) => call<BuildOption[]>('list_build_commands', { rootPath }),
@@ -122,18 +122,43 @@ const mockLogs: any[] = [
   { ts: MOCK_NOW - 3570500, type: 'log', runId: 'run1', log: '上传并切换版本完成', level: 'info' },
   { ts: MOCK_NOW - 3570000, type: 'result', runId: 'run1', status: 'SUCCESS' },
 ]
+// 39 个包的 Vben 风格 monorepo：只有 apps/* 是可部署应用，其余是共享库/工具包（与 Rust 识别输出一致）
+const mockMonoApps = [
+  { path: 'apps/backend-mock', name: 'backend-mock', stack: 'node', artifactPath: '.output', runtime: 'server', reason: '位于应用目录 · 服务端框架 · 有 build 脚本' },
+  { path: 'apps/web-ele', name: 'web-ele', stack: 'vue', artifactPath: 'dist', runtime: 'static', reason: '位于应用目录 · 有 index.html · 有 build 脚本' },
+]
+const mockMonoLibs = [
+  'packages/types', 'packages/utils', 'packages/stores', 'packages/locales',
+  'packages/constants', 'packages/icons', 'packages/styles', 'packages/preferences',
+  'packages/@core/base/design', 'packages/@core/base/icons', 'packages/@core/base/shared', 'packages/@core/base/typings',
+  'packages/@core/ui-kit/form-ui', 'packages/@core/ui-kit/layout-ui', 'packages/@core/ui-kit/menu-ui',
+  'packages/@core/ui-kit/popup-ui', 'packages/@core/ui-kit/shadcn-ui', 'packages/@core/ui-kit/tabs-ui',
+  'packages/effects/access', 'packages/effects/common-ui', 'packages/effects/hooks',
+  'packages/effects/layouts', 'packages/effects/plugins', 'packages/effects/request',
+  'packages/@core/composables', 'packages/@core/preferences',
+]
+const mockMonoTools = [
+  'internal/tailwind-config', 'internal/tsconfig', 'internal/vite-config', 'internal/node-utils',
+  'internal/lint-configs/commitlint-config', 'internal/lint-configs/eslint-config',
+  'internal/lint-configs/oxfmt-config', 'internal/lint-configs/oxlint-config',
+  'internal/lint-configs/stylelint-config', 'scripts/turbo-run', 'scripts/vsh',
+]
 const mockInfer: any = {
-  stack: 'vue', confidence: 'high', evidence: ['package.json', 'pnpm-workspace.yaml', 'turbo.json'], layout: 'monorepo',
+  stack: 'vue', confidence: 'high', evidence: ['pnpm-workspace.yaml', 'turbo.json', 'apps/web-ele/index.html'], layout: 'monorepo',
   candidates: [
-    { path: 'apps/shop-web', name: 'shop-web', stack: 'vue', confidence: 'high', manifest: 'package.json', artifactPath: 'dist' },
-    { path: 'apps/admin-web', name: 'admin-web', stack: 'vue', confidence: 'high', manifest: 'package.json', artifactPath: 'dist' },
-    { path: 'apps/api', name: 'api', stack: 'node', confidence: 'medium', manifest: 'package.json', artifactPath: 'dist' },
+    ...mockMonoApps.map(a => ({ ...a, confidence: 'high', manifest: 'package.json', kind: 'app' })),
+    { path: '.', name: 'vben-admin-monorepo', stack: 'node', confidence: 'high', manifest: 'package.json', artifactPath: 'dist', kind: 'root', runtime: 'static', reason: '根构建命令：pnpm run build' },
   ],
+  libraries: [
+    ...mockMonoLibs.map(p => ({ path: p, name: p.split('/').pop(), stack: 'node', confidence: 'medium', manifest: 'package.json', kind: 'lib', reason: '被其它 workspace 包依赖' })),
+    ...mockMonoTools.map(p => ({ path: p, name: p.split('/').pop(), stack: 'node', confidence: 'medium', manifest: 'package.json', kind: 'tool', reason: '工具包 / 工程配置目录' })),
+  ],
+  counts: { workspaceMembers: 39, apps: 2, libraries: 26, tools: 11 },
   packageManager: { value: 'pnpm', source: 'packageManager 字段', confidence: 'high', customized: false },
   installCmd: { value: 'pnpm install --frozen-lockfile', source: 'pnpm-lock.yaml', confidence: 'high', customized: false },
   buildCmd: { value: 'pnpm build', source: 'package.json scripts', confidence: 'high', customized: false },
   artifactPath: { value: 'dist', source: 'vite.config.ts', confidence: 'medium', customized: false },
-  warnings: [],
+  warnings: ['检测到 monorepo 工作区：共 39 个包，其中 2 个可部署应用；26 个共享库、11 个工具包已忽略。'],
 }
 const mockBuildOptions: any[] = [
   { cmd: 'pnpm --filter shop-web build', label: '构建 shop-web', source: 'package.json scripts', artifactPath: 'apps/shop-web/dist' },
@@ -157,16 +182,16 @@ function mock(cmd: string, args?: any): any {
     const m = p.match(/\/apps\/([^/]+)$/)
     if (!m) return mockInfer
     const name = m[1]
-    const isApi = name === 'api'
+    const isServer = name === 'api' || name === 'backend-mock'
     return {
       ...mockInfer,
-      stack: isApi ? 'node' : 'vue',
+      stack: isServer ? 'node' : 'vue',
       layout: 'single',
       candidates: [],
       confidence: 'high',
       evidence: ['package.json', 'vite.config.ts', 'tsconfig.json', 'pnpm-lock.yaml'],
       buildCmd: { value: `pnpm --filter ${name} build`, source: 'package.json scripts', confidence: 'high', customized: false },
-      artifactPath: { value: 'dist', source: 'vite.config.ts', confidence: 'medium', customized: false },
+      artifactPath: { value: isServer ? '.output' : 'dist', source: isServer ? 'nitro' : 'vite.config.ts', confidence: 'medium', customized: false },
     }
   }
   if (cmd === 'preview_commands') return ['pnpm install --frozen-lockfile', 'pnpm --filter shop-web build', 'tar -czf app.tar.gz apps/shop-web/dist', 'scp app.tar.gz deploy@203.0.113.10:/www/shop', 'ssh deploy@203.0.113.10 "pm2 restart shop"']

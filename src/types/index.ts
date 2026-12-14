@@ -26,10 +26,18 @@ export type RunStatus = 'CREATED'|'PRECHECK'|'BUILDING'|'PACKING'|'BACKUP'|'UPLO
 export type StepStatus = 'pending'|'running'|'success'|'failed'|'skipped'|'aborted';
 
 export interface InferField<T=string> { value: T; source: string; confidence: Confidence; customized: boolean; }
+export type CandidateKind = 'app' | 'lib' | 'tool' | 'root';
+export type CandidateRuntime = 'static' | 'server';
+export interface InferCounts {
+  workspaceMembers: number; apps: number; libraries: number; tools: number;
+}
 export interface InferResult {
   stack: StackType; confidence: Confidence; evidence: string[];
   layout?: 'single' | 'monorepo' | 'multi';
   candidates?: SubProjectCandidate[];
+  /** monorepo 中被忽略的共享库 / 工具包（仅诊断用，界面不展示） */
+  libraries?: SubProjectCandidate[];
+  counts?: InferCounts;
   packageManager?: InferField; installCmd?: InferField; buildCmd?: InferField; artifactPath?: InferField;
   warnings: string[];
 }
@@ -37,6 +45,11 @@ export interface InferResult {
 export interface SubProjectCandidate {
   path: string; name: string; stack: StackType; confidence: Confidence;
   manifest: string; artifactPath?: string;
+  /** app = 可部署应用；root = 整个仓库；lib/tool 仅出现在 libraries 里 */
+  kind?: CandidateKind;
+  runtime?: CandidateRuntime;
+  /** 识别依据 / 被忽略原因 */
+  reason?: string;
 }
 
 export type BackupLocation = 'local' | 'remote';

@@ -158,14 +158,15 @@ fn save_sub_project_inner(state: &State<'_, AppState>, s: SubProject) -> Result<
 
 /// 收集子项目候选：
 /// - multi（一目录多项目）：只取第一层；
-/// monorepo 根登记为子项目（可用根命令构建）；是否展开由用户手动「展开子包」。
+/// monorepo 只登记识别出的可部署应用；根目录候选（path "."）不登记，共享库/工具包已在识别阶段忽略。
 fn collect_sub_candidates(root: &str) -> Vec<Value> {
     let mut out: Vec<Value> = Vec::new();
     let Ok(inf) = infer::infer_project(root) else { return out };
     let candidates = inf.get("candidates").and_then(|v| v.as_array().cloned()).unwrap_or_default();
     for c in candidates {
         let rel = c["path"].as_str().unwrap_or("").to_string();
-        if rel.is_empty() { continue; }
+        if rel.is_empty() || rel == "." { continue; }
+        if c["kind"].as_str() == Some("root") { continue; }
         let dir = format!("{root}/{}", rel.trim_matches('/'));
         let child_inf = match infer::infer_project(&dir) { Ok(i) => i, Err(_) => continue };
         let layout = child_inf.get("layout").and_then(|v| v.as_str()).unwrap_or("single").to_string();
@@ -183,17 +184,6 @@ fn collect_sub_candidates(root: &str) -> Vec<Value> {
     }
     out.sort_by(|a, b| a["path"].as_str().unwrap_or("").cmp(b["path"].as_str().unwrap_or("")));
     out
-}
-
-/// 工具包判定：private 且无 build 脚本 → 跳过（vben 的 internal 插件、lint-configs 等）
-fn skip_tooling(dir: &str) -> bool {
-    let pkg_path = std::path::Path::new(dir).join("package.json");
-    if !pkg_path.is_file() { return false; }
-    let Ok(text) = std::fs::read_to_string(&pkg_path) else { return false; };
-    let Ok(pkg) = serde_json::from_str::<Value>(&text) else { return false };
-    let private = pkg.get("private").and_then(|v| v.as_bool()).unwrap_or(false);
-    let has_build = pkg.get("scripts").and_then(|s| s.get("build")).is_some();
-    private && !has_build
 }
 
 /// 展开一个 monorepo 子项目：用其内部子包（第一层）替换它自己。
@@ -359,7 +349,7 @@ fn monorepo_variants(dir: &str, pm: &str) -> Vec<Value> {
     let Ok(text) = std::fs::read_to_string(&pkg_path) else { return out };
     let Ok(pkg) = serde_json::from_str::<Value>(&text) else { return out };
     let Some(scripts) = pkg.get("scripts").and_then(|s| s.as_object()) else { return out };
-    for (k, v) in scripts {
+    for k in scripts.keys() {
         if !k.starts_with("build") { continue; }
         out.push(json!({
             "name": k,
@@ -381,6 +371,9 @@ pub struct InnerCandidate {
     pub build_cmd: String,
     pub artifact_path: String,
     pub default_checked: bool,
+    pub kind: String,
+    pub runtime: String,
+    pub reason: String,
 }
 
 #[tauri::command]
@@ -401,19 +394,24 @@ pub fn list_inner_candidates(state: State<'_, AppState>, id: String) -> Result<V
     let mut out: Vec<InnerCandidate> = Vec::new();
     for c in candidates {
         let rel = c["path"].as_str().unwrap_or("").to_string();
-        if rel.is_empty() { continue; }
+        if rel.is_empty() || rel == "." { continue; }
+        if c["kind"].as_str() == Some("root") { continue; }
         let dir = format!("{full}/{}", rel.trim_matches('/'));
         let Ok(child_inf) = infer::infer_project(&dir) else { continue };
         let Some(cj) = candidate_with_infer(&full, &rel, &child_inf) else { continue };
         let build_cmd = cj["buildCmd"].as_str().unwrap_or("").to_string();
+        let kind = c["kind"].as_str().unwrap_or("app").to_string();
         out.push(InnerCandidate {
             path: rel,
             name: cj["name"].as_str().unwrap_or("").to_string(),
             stack: cj["stack"].as_str().unwrap_or("unknown").to_string(),
             manifest: cj["manifest"].as_str().unwrap_or("").to_string(),
-            default_checked: !build_cmd.is_empty(),
             build_cmd,
             artifact_path: cj["artifactPath"].as_str().unwrap_or("").to_string(),
+            default_checked: kind == "app",
+            kind,
+            runtime: c["runtime"].as_str().unwrap_or("static").to_string(),
+            reason: c["reason"].as_str().unwrap_or("").to_string(),
         });
     }
     Ok(out)

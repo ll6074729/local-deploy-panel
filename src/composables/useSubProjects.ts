@@ -69,7 +69,7 @@ export function useSubProjects(projectId: () => string, rootPath: () => string) 
   const expandOpen = ref(false)
   const expandTargetId = ref('')
   const expandTargetName = ref('')
-  const expandChildren = ref<{ path: string; name: string; stack: string; manifest: string; buildCmd: string; artifactPath: string; defaultChecked: boolean }[]>([])
+  const expandChildren = ref<{ path: string; name: string; stack: string; manifest: string; buildCmd: string; artifactPath: string; defaultChecked: boolean; kind?: string; runtime?: string; reason?: string }[]>([])
 
   /** 打开「展开子包」弹窗：拉取内部候选供用户勾选 */
   async function openExpandSub(id: string) {

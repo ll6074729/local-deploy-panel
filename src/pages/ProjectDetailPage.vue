@@ -133,7 +133,11 @@ onMounted(load)
 watch(id, load)
 
 const layout = computed(() => infer.value?.layout || 'single')
-const candidates = computed(() => infer.value?.candidates || [])
+const candidates = computed(() => (infer.value?.candidates || []).filter(c => c.kind !== 'root'))
+const candidatesTitle = computed(() => {
+  if (layout.value !== 'monorepo') return '该目录下的独立项目'
+  return (infer.value?.counts?.apps ?? 0) === 0 ? '未识别出可部署应用，以下为共享库' : 'Monorepo 可部署应用'
+})
 
 // ---- 子项目管理 ----
 async function ignoreSub(id: string) {
@@ -653,16 +657,17 @@ async function deleteThisProject() {
             </div>
             <div v-else-if="layout !== 'single' && candidates.length" class="sub-block">
               <div class="sub-toolbar__label">
-                {{ layout === 'monorepo' ? 'Monorepo 子包' : '该目录下的独立项目' }} · 共 {{ candidates.length }} 个
+                {{ candidatesTitle }} · 共 {{ candidates.length }} 个
               </div>
               <div v-for="c in candidates" :key="c.path" class="cand">
                 <span class="stack" :class="`stack--${c.stack}`">{{ c.stack }}</span>
                 <span class="cand__path mono">{{ c.path }}</span>
+                <span v-if="c.runtime === 'server'" class="cand__tag">服务端</span>
                 <span class="faint" style="font-size:var(--t-2xs)">{{ c.manifest }} · 产物 {{ c.artifactPath || '—' }}</span>
                 <span class="grow"></span>
               </div>
               <button class="btn btn--secondary btn--sm" style="align-self:flex-start" @click="syncSubProjects">{{ syncing ? '生成中…' : '生成子项目' }}</button>
-              <span class="hint">点「生成子项目」把这些子目录登记为子项目，每个子项目可独立配置构建命令并挂载自己的部署目标。monorepo 也可不生成，直接用根目录构建命令（如 turbo run build）。</span>
+              <span class="hint">点「生成子项目」把这些应用登记为子项目，每个子项目可独立配置构建命令并挂载自己的部署目标。共享库和工具包不会出现在这里；也可以不生成，直接用根目录构建（如 turbo run build）。</span>
             </div>
 
             <div v-if="bf && !hasSubs" class="field-row">
@@ -910,6 +915,7 @@ async function deleteThisProject() {
 .sub-tab--danger { border-color:color-mix(in srgb, var(--danger) 55%, transparent); }
 .cand { display:flex; align-items:center; gap:10px; font-size:var(--t-sm); }
 .cand__path { font-size:var(--t-xs); }
+.cand__tag { flex:none; height:16px; padding:0 5px; display:inline-flex; align-items:center; border:1px solid var(--warning-border); border-radius:var(--r-xs); background:var(--warning-weak); color:var(--warning); font-size:9.5px; }
 .target-row { display:flex; align-items:center; gap:16px; padding:16px 20px; border-bottom:1px solid var(--border-subtle); }
 .target-row:last-child { border-bottom:none; }
 .target-row:hover { background:var(--bg-inset); }

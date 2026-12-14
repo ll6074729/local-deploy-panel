@@ -157,27 +157,69 @@ async function pickDir() {
 // 输入根目录后即时识别；若是多项目/monorepo，提示选择子目录
 const rootInfer = ref<InferResult | null>(null)
 const inferringRoot = ref(false)
+// 记住最近的 monorepo/multi 识别结果：选中某个子应用后列表仍然保留，可随时切换或回到整个仓库
+const monoContext = ref<{ root: string; infer: InferResult } | null>(null)
+const pathKey = (p: string) => p.trim().replace(/\/+$/, '')
+function isUnder(path: string, root: string) {
+  const p = pathKey(path); const r = pathKey(root)
+  return !!p && (p === r || p.startsWith(r + '/'))
+}
 let inferTimer: number | undefined
 watch(() => form.value.rootPath, (v) => {
   rootInfer.value = null
   window.clearTimeout(inferTimer)
   const path = v.trim()
-  if (!path) return
+  if (!path) { monoContext.value = null; return }
   inferTimer = window.setTimeout(async () => {
     inferringRoot.value = true
-    try { rootInfer.value = await api.inferProject(path) }
-    catch { rootInfer.value = null }
+    try {
+      const inf = await api.inferProject(path)
+      rootInfer.value = inf
+      if (inf.layout === 'monorepo' || inf.layout === 'multi') monoContext.value = { root: path, infer: inf }
+      else if (!monoContext.value || !isUnder(path, monoContext.value.root)) monoContext.value = null
+    } catch { rootInfer.value = null }
     finally { inferringRoot.value = false }
   }, 400)
 })
 
-const rootCandidates = computed(() => rootInfer.value?.candidates || [])
+const monoInfer = computed(() => {
+  if (!monoContext.value) return null
+  // 路径已不在该 workspace 下（正在手输新目录）时立即收起旧列表
+  return isUnder(form.value.rootPath, monoContext.value.root) ? monoContext.value.infer : null
+})
+const rootCandidates = computed(() => monoInfer.value?.candidates || [])
+const appCandidates = computed(() => rootCandidates.value.filter(c => c.kind !== 'root'))
+const rootCandidate = computed(() => rootCandidates.value.find(c => c.kind === 'root') || null)
+const isRootSelected = computed(() => !!monoContext.value && pathKey(form.value.rootPath) === pathKey(monoContext.value.root))
+/** 选中子应用后单独识别出的结果（用于展示所选应用的构建命令） */
+const selectedAppInfer = computed(() => (rootInfer.value && rootInfer.value.layout === 'single' ? rootInfer.value : null))
+const ignoredCounts = computed(() => monoInfer.value?.counts || null)
+const isMonorepo = computed(() => monoInfer.value?.layout === 'monorepo')
+const candidatesTitle = computed(() => {
+  if (monoInfer.value && monoInfer.value.layout !== 'monorepo') return '该目录下有多个独立项目'
+  if (ignoredCounts.value?.apps === 0) return '这是一个 Monorepo · 未识别出可部署应用，已列出共享库'
+  return '这是一个 Monorepo · 可部署应用'
+})
+const ignoredHint = computed(() => {
+  const c = ignoredCounts.value
+  if (!isMonorepo.value || !c || !c.workspaceMembers) return ''
+  if (c.apps === 0) return `共 ${c.workspaceMembers} 个 workspace 包；未识别出可部署应用，已列出 ${c.libraries} 个共享库供手动选择。`
+  return `共 ${c.workspaceMembers} 个 workspace 包，已隐藏 ${c.libraries} 个共享库、${c.tools} 个工具包。`
+})
 const stackTitleOf = (s?: string) => ({ vue: 'Vue 3 + Vite', node: 'Node.js', php: 'PHP', java: 'Java', unknown: '待确认' } as Record<string, string>)[s || 'unknown'] || '待确认'
 function rootCandFullPath(c: { path: string }) {
-  return `${form.value.rootPath.replace(/\/+$/, '')}/${c.path}`
+  const base = monoContext.value?.root || form.value.rootPath
+  return `${pathKey(base)}/${c.path}`
+}
+function isCandSelected(c: { path: string }) {
+  return pathKey(form.value.rootPath) === rootCandFullPath(c)
 }
 function pickRootCandidate(c: { path: string }) {
   form.value.rootPath = rootCandFullPath(c)
+}
+/** 用整个仓库（根目录）构建：回到识别时的根目录 */
+function useRootCandidate() {
+  if (monoContext.value?.root) form.value.rootPath = monoContext.value.root
 }
 
 function openCreate() {
@@ -229,12 +271,12 @@ async function createProject() {
       </div>
 
       <Dialog :open="creating" @update:open="creating = $event">
-        <DialogContent class="max-w-[600px]">
-          <DialogHeader>
+        <DialogContent class="max-w-[600px] flex max-h-[80vh] flex-col">
+          <DialogHeader class="shrink-0">
             <DialogTitle>新建项目</DialogTitle>
             <DialogDescription>选一个本地文件夹。LDP 读取清单文件识别技术栈，并推断构建命令与产物目录。</DialogDescription>
           </DialogHeader>
-          <div class="create-form">
+          <div class="create-form create-form--body">
             <Alert v-if="createErr" variant="destructive"><AlertDescription>{{ createErr }}</AlertDescription></Alert>
             <label class="field"><span class="label">项目名称（可选）</span>
               <div class="name-wrap">
@@ -252,20 +294,42 @@ async function createProject() {
               </div>
             </label>
 
-            <div v-if="inferringRoot" class="hint">识别中…</div>
+            <div v-if="inferringRoot && !monoInfer" class="hint">识别中…</div>
 
-            <div v-else-if="rootInfer && rootInfer.layout !== 'single' && rootCandidates.length" class="subprojects">
+            <div v-else-if="monoInfer && rootCandidates.length" class="subprojects">
               <div class="subprojects__title">
-                {{ rootInfer.layout === 'monorepo' ? '这是一个 Monorepo，包含以下子包' : '该目录下有多个独立项目' }} · 共 {{ rootCandidates.length }} 个
+                {{ candidatesTitle }} · 共 {{ appCandidates.length }} 个
+                <span v-if="inferringRoot" class="faint" style="font-size:var(--t-2xs)">· 识别中…</span>
               </div>
-              <div v-for="c in rootCandidates" :key="c.path" class="cand">
+              <div v-for="c in appCandidates" :key="c.path" class="cand">
                 <span class="stack" :class="`stack--${c.stack}`">{{ c.stack }}</span>
                 <span class="cand__path mono">{{ c.path }}</span>
+                <span v-if="c.runtime === 'server'" class="cand__tag">服务端</span>
                 <span class="faint" style="font-size:var(--t-2xs)">{{ c.manifest }}</span>
                 <span class="grow"></span>
-                <button type="button" class="link" @click="pickRootCandidate(c)">选这个</button>
+                <span v-if="isCandSelected(c)" class="cand__selected">已选择</span>
+                <button v-else type="button" class="link" @click="pickRootCandidate(c)">选这个</button>
               </div>
-              <span class="hint">点「选这个」会把根目录切换到该子目录并重新识别；monorepo 也可不选，直接用根目录构建命令。</span>
+              <div v-if="rootCandidate" class="cand cand--root">
+                <span class="stack">ROOT</span>
+                <span class="cand__path mono">整个仓库</span>
+                <span class="faint cand__reason">{{ rootCandidate.reason }}</span>
+                <span class="grow"></span>
+                <button type="button" class="link" :disabled="isRootSelected" @click="useRootCandidate">
+                  {{ isRootSelected ? '当前使用' : '用整个仓库' }}
+                </button>
+              </div>
+              <div v-if="selectedAppInfer" class="infer-cmd">
+                <span class="faint" style="font-size:var(--t-2xs)">所选应用</span>
+                <span class="mono">{{ selectedAppInfer.buildCmd?.value || '—' }}</span>
+                <span class="infer-cmd__arrow">→</span>
+                <span class="mono">{{ selectedAppInfer.artifactPath?.value || '—' }}/</span>
+              </div>
+              <span v-if="ignoredHint" class="hint">{{ ignoredHint }}</span>
+              <span class="hint">点「选这个」把根目录切换到该应用并重新识别；不选则直接用当前根目录构建。</span>
+            </div>
+            <div v-else-if="rootInfer && rootInfer.layout === 'monorepo'" class="hint">
+              这是一个 monorepo，但没有识别出可部署应用；可直接用根目录构建，或手动填写具体子目录。
             </div>
 
             <div v-else-if="rootInfer" class="infer-card">
@@ -287,7 +351,7 @@ async function createProject() {
               <div v-else-if="recentRoots.length" class="hint">下拉可选择之前用过的目录</div>
             </div>
           </div>
-          <DialogFooter class="create-foot">
+          <DialogFooter class="create-foot shrink-0">
             <span class="hint create-foot__hint">不会修改磁盘上的任何文件</span>
             <Button variant="outline" @click="creating=false">取消</Button>
             <Button @click="createProject" :disabled="submitting || !form.rootPath.trim()">{{ submitting ? '创建中…' : '创建并识别' }}</Button>
@@ -465,12 +529,18 @@ async function createProject() {
 .next-strip__text { flex:1; min-width:0; font-size:var(--t-sm); color:var(--text-secondary); }
 .next-strip__go { flex:none; display:flex; align-items:center; gap:2px; font-size:var(--t-xs); color:var(--accent); }
 .field { display:flex; flex-direction:column; gap:var(--s-2); }
-.subprojects { display:flex; flex-direction:column; gap:var(--s-2); padding:var(--s-3) var(--s-4); background:var(--bg-inset); border:1px dashed var(--border-default); border-radius:var(--r-sm); }
+.subprojects { display:flex; flex-direction:column; gap:var(--s-2); padding:var(--s-3) var(--s-4); background:var(--bg-inset); border:1px dashed var(--border-default); border-radius:var(--r-sm); flex:0 1 auto; min-height:0; overflow-y:auto; overscroll-behavior:contain; }
 .cand { display:flex; align-items:center; gap:var(--s-3); font-size:var(--t-sm); }
 .cand__path { font-size:var(--t-xs); }
+.cand__tag { flex:none; height:16px; padding:0 5px; display:inline-flex; align-items:center; border:1px solid var(--warning-border); border-radius:var(--r-xs); background:var(--warning-weak); color:var(--warning); font-size:9.5px; }
+.cand--root { margin-top:2px; padding-top:var(--s-2); border-top:1px dashed var(--border-default); }
+.cand__reason { font-size:var(--t-2xs); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:220px; }
+.cand__selected { flex:none; font-size:var(--t-2xs); color:var(--accent); }
 
 /* 新建项目弹窗 */
 .create-form { display:flex; flex-direction:column; gap:16px; }
+.create-form--body { flex:1 1 auto; min-height:0; overflow:hidden; padding-right:4px; }
+.create-form--body > .field { flex:none; }
 .create-form .label, .create-form .field .label { font-size:var(--t-xs); color:var(--text-secondary); font-weight:500; }
 .create-form .row--gap { display:flex; gap:8px; align-items:center; }
 .create-form .grow { flex:1; }
@@ -489,6 +559,7 @@ async function createProject() {
 .infer-cmd { display:flex; align-items:center; gap:10px; padding:9px 12px; border:1px solid var(--border-subtle); border-radius:var(--r-sm); background:var(--bg-surface); font-size:11.5px; color:var(--text-primary); }
 .infer-cmd__arrow { color:var(--text-disabled); }
 .link { border:0; background:transparent; padding:0; font-family:inherit; font-size:var(--t-xs); color:var(--accent); cursor:pointer; }
+.link:disabled { color:var(--text-disabled); cursor:default; }
 .create-foot { display:flex; align-items:center; gap:10px; }
 .create-foot__hint { margin-right:auto; }
 </style>

@@ -32,20 +32,18 @@ pub fn infer_project(root: &str) -> Result<Value> {
     }
 
     // 多项目 / monorepo 结构识别
-    let (layout, candidates) = detect_layout(root);
+    let layout = detect_layout(root);
     let mut warnings2 = warnings;
-    if layout == "monorepo" {
-        warnings2.push(format!("检测到 monorepo 工作区，共 {} 个子包。请选择要部署的子包目录（或直接使用根目录的构建命令，如 turbo run build）。", candidates.len()));
-    } else if layout == "multi" {
-        warnings2.push(format!("检测到该目录下有 {} 个独立项目。请选择其中一个子目录作为项目根目录。", candidates.len()));
-    }
+    warnings2.extend(layout.warnings.iter().cloned());
 
     Ok(json!({
         "stack": stack,
         "confidence": confidence,
         "evidence": evidence,
-        "layout": layout,
-        "candidates": candidates,
+        "layout": layout.layout,
+        "candidates": layout.candidates,
+        "libraries": layout.libraries,
+        "counts": layout.counts,
         "packageManager": {"value": pm, "source": pm_source(&files), "confidence": confidence, "customized": false},
         "installCmd": {"value": install, "source": "推断规则", "confidence": confidence, "customized": false},
         "buildCmd": {"value": build, "source": "推断规则", "confidence": confidence, "customized": false},
@@ -90,17 +88,39 @@ fn is_ignored_dir(name: &str) -> bool {
     ["node_modules", ".git", "dist", "build", "target", ".idea", ".vscode", ".ldp_backup", "vendor", "__pycache__"].contains(&name)
 }
 
+/// 识别结果：布局、可部署候选、被忽略的共享库/工具包、统计与提示
+struct LayoutDetection {
+    layout: &'static str,
+    candidates: Vec<Value>,
+    /// monorepo 中被忽略的共享库 / 工具包（不参与部署，仅用于诊断与测试）
+    libraries: Vec<Value>,
+    counts: Value,
+    warnings: Vec<String>,
+}
+
+fn empty_counts() -> Value {
+    json!({ "workspaceMembers": 0, "apps": 0, "libraries": 0, "tools": 0 })
+}
+
 /// 识别目录布局：
 /// - single: 根目录就是项目
 /// - monorepo: 存在工作区配置（pnpm-workspace / workspaces / lerna / turbo / nx / maven modules / gradle settings）
 /// - multi: 无工作区配置，但一级子目录里发现多个独立项目
-fn detect_layout(root: &Path) -> (&'static str, Vec<Value>) {
+///
+/// monorepo 只把「可部署应用」放进 candidates：
+/// - 应用目录（apps/examples/services…）下的包
+/// - 或不被其它 workspace 包依赖、且有 index.html / 服务端框架 + build 的包
+/// 被其它包依赖的一律视为共享库，internal/scripts 等配置包视为工具包，两者都不参与部署。
+fn detect_layout(root: &Path) -> LayoutDetection {
     let mut rels: Vec<(String, &'static str)> = Vec::new();
     let mut workspace = false;
+    // 是否是 JS/npm 风格 workspace；Maven/Gradle 多模块不走应用/库分类
+    let mut js_workspace = false;
 
     // pnpm-workspace.yaml: 解析 'packages/*' 风格的通配
     if let Ok(text) = fs::read_to_string(root.join("pnpm-workspace.yaml")) {
         workspace = true;
+        js_workspace = true;
         for line in text.lines() {
             let line = line.trim();
             if !line.starts_with("- ") { continue; }
@@ -120,13 +140,14 @@ fn detect_layout(root: &Path) -> (&'static str, Vec<Value>) {
         };
         if !globs.is_empty() {
             workspace = true;
+            js_workspace = true;
             for pat in globs { expand_glob(root, &pat, &mut rels); }
         }
     }
 
     // lerna.json / turbo.json / nx.json / rush.json 存在也算 monorepo
     for marker in ["lerna.json", "turbo.json", "nx.json", "rush.json"] {
-        if root.join(marker).is_file() { workspace = true; }
+        if root.join(marker).is_file() { workspace = true; js_workspace = true; }
     }
     if root.join("lerna.json").is_file() {
         if let Some(l) = read_json(root.join("lerna.json")) {
@@ -168,6 +189,8 @@ fn detect_layout(root: &Path) -> (&'static str, Vec<Value>) {
     let mut seen = std::collections::HashSet::new();
     rels.retain(|(p, _)| seen.insert(p.clone()) && !p.is_empty());
 
+    // 没有 packages 声明的 pnpm-workspace.yaml（只放 onlyBuiltDependencies 等）不是工作区：
+    // workspace=true 时跳过一级目录扫描，最终按单项目处理。
     if !workspace && rels.len() < 2 {
         // 无工作区配置：扫描一级子目录找独立项目
         rels.clear();
@@ -183,10 +206,243 @@ fn detect_layout(root: &Path) -> (&'static str, Vec<Value>) {
         }
     }
 
-    if rels.is_empty() { return ("single", vec![]); }
-    let candidates: Vec<Value> = rels.iter().map(|(rel, m)| candidate_json(root, rel, m)).collect();
-    if workspace { ("monorepo", candidates) } else if candidates.len() > 1 { ("multi", candidates) } else { ("single", candidates) }
+    if rels.is_empty() {
+        return LayoutDetection { layout: "single", candidates: vec![], libraries: vec![], counts: empty_counts(), warnings: vec![] };
+    }
+
+    if !workspace {
+        let candidates: Vec<Value> = rels.iter().map(|(rel, m)| candidate_json(root, rel, m)).collect();
+        if candidates.len() > 1 {
+            return LayoutDetection {
+                layout: "multi",
+                warnings: vec![format!("检测到该目录下有 {} 个独立项目。请选择其中一个子目录作为项目根目录。", candidates.len())],
+                counts: json!({ "workspaceMembers": candidates.len(), "apps": candidates.len(), "libraries": 0, "tools": 0 }),
+                candidates,
+                libraries: vec![],
+            };
+        }
+        return LayoutDetection { layout: "single", candidates, libraries: vec![], counts: empty_counts(), warnings: vec![] };
+    }
+
+    // Maven / Gradle 多模块：没有应用/库的概念，全部列为候选
+    if !js_workspace {
+        let candidates: Vec<Value> = rels.iter().map(|(rel, m)| candidate_json(root, rel, m)).collect();
+        return LayoutDetection {
+            layout: "monorepo",
+            warnings: vec![format!("检测到多模块工程，共 {} 个模块。", candidates.len())],
+            counts: json!({ "workspaceMembers": candidates.len(), "apps": candidates.len(), "libraries": 0, "tools": 0 }),
+            candidates,
+            libraries: vec![],
+        };
+    }
+
+    // JS workspace：区分可部署应用 / 共享库 / 工具包
+    let (mut candidates, libraries) = classify_workspace(root, &rels);
+    let detected_apps = candidates.len();
+    let libraries_n = libraries.iter().filter(|v| v["kind"] == "lib").count();
+    let tools_n = libraries.iter().filter(|v| v["kind"] == "tool").count();
+
+    let mut warnings = vec![];
+    if detected_apps == 0 {
+        // 一个应用都没识别出来：回退为「共享库也可选」，避免用户无路可走
+        candidates = libraries.iter().filter(|v| v["kind"] == "lib").cloned().collect();
+        warnings.push("未识别出明确的可部署应用，已把共享库列为候选，请手动确认要部署的目录。".into());
+    } else {
+        warnings.push(format!(
+            "检测到 monorepo 工作区：共 {} 个包，其中 {} 个可部署应用；{} 个共享库、{} 个工具包已忽略。",
+            rels.len(), detected_apps, libraries_n, tools_n
+        ));
+    }
+
+    // 根目录本身有 build 脚本（如 turbo build）时，额外提供「整个仓库」候选
+    if let Some(pkg) = read_json(root.join("package.json")) {
+        let files = scan(root);
+        if let Some(rc) = root_candidate_json(root, &files, &pkg) {
+            candidates.push(rc);
+        }
+    }
+
+    LayoutDetection {
+        layout: "monorepo",
+        candidates,
+        libraries,
+        counts: json!({
+            "workspaceMembers": rels.len(),
+            "apps": detected_apps,
+            "libraries": libraries_n,
+            "tools": tools_n,
+        }),
+        warnings,
+    }
 }
+
+const APP_DIRS: &[&str] = &[
+    "apps", "app", "applications", "examples", "example", "demos", "demo",
+    "sites", "site", "services", "servers", "playground",
+];
+const TOOL_DIRS: &[&str] = &[
+    "internal", "internals", "tooling", "tools", "config", "configs",
+    "scripts", "docs", "doc", "e2e", "tests",
+];
+const FRONTEND_DEPS: &[&str] = &[
+    "vue", "react", "react-dom", "@angular/core", "svelte", "solid-js", "next", "nuxt",
+    "preact", "lit", "astro", "@remix-run/react", "@sveltejs/kit", "@tauri-apps/api",
+    "electron", "vite", "webpack",
+];
+const SERVER_DEPS: &[&str] = &[
+    "nitro", "nitropack", "h3", "express", "fastify", "koa", "@nestjs/core",
+    "hono", "@hono/node-server", "srvx",
+];
+
+fn pkg_deps(pkg: &Value) -> Vec<String> {
+    let mut out = vec![];
+    for k in ["dependencies", "devDependencies", "peerDependencies", "optionalDependencies"] {
+        if let Some(o) = pkg.get(k).and_then(|x| x.as_object()) {
+            out.extend(o.keys().cloned());
+        }
+    }
+    out
+}
+
+fn pkg_name(pkg: &Value) -> Option<String> {
+    pkg.get("name").and_then(|v| v.as_str()).map(|s| s.to_string())
+}
+
+fn build_script_name(pkg: &Value) -> Option<String> {
+    let scripts = pkg.get("scripts").and_then(|s| s.as_object())?;
+    scripts.keys().find(|k| k.as_str() == "build")
+        .or_else(|| scripts.keys().find(|k| k.as_str().starts_with("build")))
+        .cloned()
+}
+
+fn has_build_script(pkg: &Value) -> bool {
+    build_script_name(pkg).is_some()
+}
+
+fn is_config_package(name: &str) -> bool {
+    let lower = name.to_lowercase();
+    ["eslint-config", "stylelint-config", "lint-config", "tsconfig", "tailwind", "commitlint", "prettier", "oxlint", "oxfmt", "vite-config", "config-conventional"]
+        .iter().any(|k| lower.contains(k))
+}
+
+fn app_reason(in_app_dir: bool, has_index: bool, server: bool, has_build: bool) -> String {
+    let mut parts = vec![];
+    if in_app_dir { parts.push("位于应用目录".to_string()); }
+    if has_index { parts.push("有 index.html".to_string()); }
+    if server { parts.push("服务端框架".to_string()); }
+    if has_build { parts.push("有 build 脚本".to_string()); }
+    if parts.is_empty() { "无人依赖且具备应用特征".into() } else { parts.join(" · ") }
+}
+
+fn lib_reason(inbound: usize, has_entry: bool, has_index: bool) -> String {
+    if inbound > 0 { return format!("被 {inbound} 个 workspace 包依赖"); }
+    if has_entry { return "库入口（main/module/exports），无应用特征".into(); }
+    if has_index { return "含 index.html 但被其它包依赖".into(); }
+    "无应用特征".into()
+}
+
+fn tool_reason(in_tool_dir: bool, config_name: bool, private: bool, has_build: bool) -> String {
+    if in_tool_dir { return "工具包 / 工程配置目录".into(); }
+    if config_name { return "工程配置包".into(); }
+    if private && !has_build { return "private 且无 build 脚本".into(); }
+    "工具包".into()
+}
+
+/// 把 workspace 成员分类为可部署应用（返回 candidates）与被忽略的库/工具包（返回 libraries）。
+fn classify_workspace(root: &Path, rels: &[(String, &'static str)]) -> (Vec<Value>, Vec<Value>) {
+    let members: Vec<Option<Value>> = rels.iter()
+        .map(|(rel, _)| read_json(root.join(rel).join("package.json")))
+        .collect();
+
+    // 包名索引 + 入度（谁依赖我）
+    let mut by_name: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    for (i, pkg) in members.iter().enumerate() {
+        if let Some(p) = pkg {
+            if let Some(n) = pkg_name(p) { by_name.insert(n, i); }
+        }
+    }
+    let mut inbound = vec![0usize; members.len()];
+    for i in 0..members.len() {
+        let Some(pkg) = members[i].as_ref() else { continue };
+        for dep in pkg_deps(pkg) {
+            if let Some(&j) = by_name.get(&dep) {
+                if j != i { inbound[j] += 1; }
+            }
+        }
+    }
+
+    let mut apps: Vec<Value> = vec![];
+    let mut ignored: Vec<Value> = vec![];
+    for (i, (rel, manifest)) in rels.iter().enumerate() {
+        let pkg = members[i].as_ref();
+        let name = pkg.and_then(pkg_name)
+            .unwrap_or_else(|| rel.rsplit('/').next().unwrap_or(rel).to_string());
+        let deps = pkg.map(pkg_deps).unwrap_or_default();
+        let segs: Vec<&str> = rel.split('/').collect();
+        let in_app_dir = segs.iter().take(2).any(|s| APP_DIRS.contains(s));
+        let in_tool_dir = segs.first().map(|s| TOOL_DIRS.contains(s)).unwrap_or(false);
+        let config_name = is_config_package(&name);
+        let dir = root.join(rel);
+        let has_index = dir.join("index.html").is_file();
+        let has_build = pkg.map(has_build_script).unwrap_or(false);
+        let private = pkg.and_then(|p| p.get("private")).and_then(|v| v.as_bool()).unwrap_or(false);
+        let frontend = deps.iter().any(|d| FRONTEND_DEPS.iter().any(|f| f == d));
+        let server = deps.iter().any(|d| SERVER_DEPS.iter().any(|s| s == d));
+        let has_entry = pkg.map(|p| ["main", "module", "browser", "types", "typings", "exports"].iter().any(|k| p.get(*k).is_some())).unwrap_or(false);
+
+        if in_tool_dir || (config_name && !in_app_dir) || (!in_app_dir && private && !has_build && !has_index) {
+            ignored.push(json!({
+                "path": rel,
+                "name": name,
+                "kind": "tool",
+                "reason": tool_reason(in_tool_dir, config_name, private, has_build),
+            }));
+            continue;
+        }
+
+        let is_app = in_app_dir || (inbound[i] == 0 && (has_index || (server && has_build)));
+        if is_app {
+            let mut c = candidate_json(root, rel, manifest);
+            if let Some(obj) = c.as_object_mut() {
+                obj.insert("kind".into(), json!("app"));
+                obj.insert("runtime".into(), json!(if server && !frontend && !has_index { "server" } else { "static" }));
+                obj.insert("reason".into(), json!(app_reason(in_app_dir, has_index, server, has_build)));
+            }
+            apps.push(c);
+        } else {
+            ignored.push(json!({
+                "path": rel,
+                "name": name,
+                "kind": "lib",
+                "reason": lib_reason(inbound[i], has_entry, has_index),
+            }));
+        }
+    }
+
+    (apps, ignored)
+}
+
+/// 根目录本身作为「整个仓库」候选：根 package.json 有 build 脚本时才生成（path 用 "." 表示）。
+fn root_candidate_json(root: &Path, files: &[String], pkg: &Value) -> Option<Value> {
+    let script = build_script_name(pkg)?;
+    let pm = detect_pm(files);
+    let deps = pkg_deps(pkg);
+    let (stack, confidence, _) = detect_stack(files, &deps, Some(pkg));
+    let name = pkg_name(pkg).or_else(|| root.file_name().map(|n| n.to_string_lossy().to_string()))
+        .unwrap_or_else(|| "整个仓库".into());
+    Some(json!({
+        "path": ".",
+        "name": name,
+        "stack": stack,
+        "confidence": confidence,
+        "manifest": "package.json",
+        "artifactPath": package_artifact(root, files, Some(pkg)),
+        "kind": "root",
+        "runtime": "static",
+        "reason": format!("根构建命令：{} run {}", pm, script),
+    }))
+}
+
 
 /// 展开 'packages/*' 风格通配：* 匹配一级目录段，** 匹配到二级
 fn expand_glob(root: &Path, pat: &str, out: &mut Vec<(String, &'static str)>) {
@@ -393,6 +649,9 @@ fn package_artifact(root: &Path, files: &[String], pkg: Option<&Value>) -> Strin
         .unwrap_or_default();
     if deps.iter().any(|d| d == "next") {
         return "out".into();
+    }
+    if deps.iter().any(|d| d == "nitro" || d == "nitropack") {
+        return ".output".into();
     }
     if let Some(dir) = out_dir_from_config(root, files) {
         return dir;
@@ -667,4 +926,134 @@ mod layout_tests {
         assert_eq!(r["layout"], "single");
         assert!(r["candidates"].as_array().unwrap().is_empty());
     }
+
+    fn write_pkg(dir: &Path, json: &str) {
+        fs::create_dir_all(dir).unwrap();
+        fs::write(dir.join("package.json"), json).unwrap();
+    }
+
+    /// Vben 风格的 39 包 monorepo：只有 apps/* 是可部署应用，packages/* 是共享库，internal/scripts 是工具包。
+    #[test]
+    fn vben_like_monorepo_only_lists_apps() {
+        let dir = std::env::temp_dir().join("ldp-test-mono-vben");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("pnpm-workspace.yaml"), "packages:\n  - 'internal/*'\n  - 'internal/lint-configs/*'\n  - 'packages/*'\n  - 'packages/@core/*'\n  - 'packages/@core/base/*'\n  - 'packages/@core/ui-kit/*'\n  - 'packages/effects/*'\n  - 'apps/*'\n  - 'scripts/*'\n").unwrap();
+        fs::write(dir.join("package.json"), r#"{"name":"vben-admin-monorepo","private":true,"scripts":{"build":"turbo run build"}}"#).unwrap();
+        fs::write(dir.join("pnpm-lock.yaml"), "").unwrap();
+
+        let web = dir.join("apps/web-ele");
+        write_pkg(&web, r#"{"name":"@vben/web-ele","dependencies":{"vue":"^3","@demo/packages-types":"workspace:*"},"scripts":{"build":"vite build"}}"#);
+        fs::write(web.join("index.html"), "<div id=app></div>").unwrap();
+        write_pkg(&dir.join("apps/backend-mock"), r#"{"name":"@vben/backend-mock","dependencies":{"nitro":"^2"},"scripts":{"build":"nitro build"}}"#);
+
+        let libs = [
+            "packages/types", "packages/utils", "packages/stores", "packages/locales",
+            "packages/constants", "packages/icons", "packages/styles", "packages/preferences",
+            "packages/@core/base/design", "packages/@core/base/icons", "packages/@core/base/shared", "packages/@core/base/typings",
+            "packages/@core/ui-kit/form-ui", "packages/@core/ui-kit/layout-ui", "packages/@core/ui-kit/menu-ui",
+            "packages/@core/ui-kit/popup-ui", "packages/@core/ui-kit/shadcn-ui", "packages/@core/ui-kit/tabs-ui",
+            "packages/effects/access", "packages/effects/common-ui", "packages/effects/hooks",
+            "packages/effects/layouts", "packages/effects/plugins", "packages/effects/request",
+            "packages/@core/composables", "packages/@core/preferences",
+        ];
+        for rel in libs {
+            let name = format!("@demo/{}", rel.replace('/', "-"));
+            write_pkg(&dir.join(rel), &format!(r#"{{"name":"{name}","main":"src/index.ts","scripts":{{"build":"tsdown"}}}}"#));
+        }
+
+        let tools = [
+            "internal/tailwind-config", "internal/tsconfig", "internal/vite-config", "internal/node-utils",
+            "internal/lint-configs/commitlint-config", "internal/lint-configs/eslint-config",
+            "internal/lint-configs/oxfmt-config", "internal/lint-configs/oxlint-config",
+            "internal/lint-configs/stylelint-config", "scripts/turbo-run", "scripts/vsh",
+        ];
+        for rel in tools {
+            write_pkg(&dir.join(rel), r#"{"private":true}"#);
+        }
+
+        let r = infer_project(dir.to_str().unwrap()).unwrap();
+        assert_eq!(r["layout"], "monorepo");
+        let cands = r["candidates"].as_array().unwrap();
+        let paths: Vec<&str> = cands.iter().filter_map(|c| c["path"].as_str()).collect();
+        assert_eq!(paths.len(), 3, "{paths:?}");
+        assert!(paths.contains(&"apps/web-ele"), "{paths:?}");
+        assert!(paths.contains(&"apps/backend-mock"), "{paths:?}");
+        assert!(paths.contains(&"."), "{paths:?}");
+        for p in &paths {
+            assert!(!p.starts_with("internal/") && !p.starts_with("packages/") && !p.starts_with("scripts/"), "共享库/工具包不应成为候选: {p}");
+        }
+
+        let web = cands.iter().find(|c| c["path"] == "apps/web-ele").unwrap();
+        assert_eq!(web["kind"], "app");
+        assert_eq!(web["runtime"], "static");
+        assert_eq!(web["artifactPath"], "dist");
+        let mock = cands.iter().find(|c| c["path"] == "apps/backend-mock").unwrap();
+        assert_eq!(mock["kind"], "app");
+        assert_eq!(mock["runtime"], "server");
+        assert_eq!(mock["artifactPath"], ".output");
+        let root = cands.iter().find(|c| c["path"] == ".").unwrap();
+        assert_eq!(root["kind"], "root");
+        assert!(root["reason"].as_str().unwrap().contains("pnpm run build"));
+
+        assert_eq!(r["counts"]["workspaceMembers"], 39);
+        assert_eq!(r["counts"]["apps"], 2);
+        assert_eq!(r["counts"]["libraries"], 26);
+        assert_eq!(r["counts"]["tools"], 11);
+        assert_eq!(r["libraries"].as_array().unwrap().len(), 37);
+    }
+
+    /// 一个应用都识别不出来时回退为共享库候选，避免用户无路可走。
+    #[test]
+    fn monorepo_without_apps_falls_back_to_libraries() {
+        let dir = std::env::temp_dir().join("ldp-test-mono-fallback");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("pnpm-workspace.yaml"), "packages:\n  - 'packages/*'\n").unwrap();
+        fs::write(dir.join("package.json"), r#"{"name":"lib-mono","private":true}"#).unwrap();
+        write_pkg(&dir.join("packages/lib-a"), r#"{"name":"@demo/lib-a","main":"src/index.ts","scripts":{"build":"tsc"}}"#);
+
+        let r = infer_project(dir.to_str().unwrap()).unwrap();
+        assert_eq!(r["layout"], "monorepo");
+        assert_eq!(r["counts"]["apps"], 0);
+        let cands = r["candidates"].as_array().unwrap();
+        assert_eq!(cands.len(), 1);
+        assert_eq!(cands[0]["path"], "packages/lib-a");
+        assert_eq!(cands[0]["kind"], "lib");
+        let warnings: Vec<&str> = r["warnings"].as_array().unwrap().iter().filter_map(|w| w.as_str()).collect();
+        assert!(warnings.iter().any(|w| w.contains("未识别出")), "{warnings:?}");
+    }
+
+    /// 应用目录下的包即使 private / 名字像配置包，也仍然算应用。
+    #[test]
+    fn app_dir_wins_over_tooling_heuristics() {
+        let dir = std::env::temp_dir().join("ldp-test-mono-appdir");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("pnpm-workspace.yaml"), "packages:\n  - 'apps/*'\n").unwrap();
+        fs::write(dir.join("package.json"), r#"{"name":"mono","private":true}"#).unwrap();
+        write_pkg(&dir.join("apps/example-config"), r#"{"name":"@demo/example-config","private":true}"#);
+
+        let r = infer_project(dir.to_str().unwrap()).unwrap();
+        let cands = r["candidates"].as_array().unwrap();
+        assert_eq!(cands.len(), 1, "{cands:?}");
+        assert_eq!(cands[0]["path"], "apps/example-config");
+        assert_eq!(cands[0]["kind"], "app");
+    }
+
+    /// pnpm-workspace.yaml 只放 onlyBuiltDependencies 等配置时不算 monorepo。
+    #[test]
+    fn pnpm_workspace_config_without_packages_is_single() {
+        let dir = std::env::temp_dir().join("ldp-test-pnpm-config-only");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("pnpm-workspace.yaml"), "onlyBuiltDependencies:\n  - esbuild\n").unwrap();
+        fs::write(dir.join("package.json"), r#"{"name":"single-app","scripts":{"build":"vite build"}}"#).unwrap();
+        write_pkg(&dir.join("apps/foo"), r#"{"name":"foo","scripts":{"build":"vite build"}}"#);
+
+        let r = infer_project(dir.to_str().unwrap()).unwrap();
+        assert_eq!(r["layout"], "single");
+        assert!(r["candidates"].as_array().unwrap().is_empty());
+    }
 }
+

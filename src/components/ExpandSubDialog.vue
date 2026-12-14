@@ -8,6 +8,7 @@ import { Checkbox } from '@/components/ui/checkbox'
 export interface InnerCandidate {
   path: string; name: string; stack: string; manifest: string
   buildCmd: string; artifactPath: string; defaultChecked: boolean
+  kind?: string; runtime?: string; reason?: string
 }
 
 const props = defineProps<{
@@ -54,10 +55,11 @@ function confirmAdd() { emit('confirm', [...selected.value]) }
           <div class="cand__main">
             <div class="cand__name">
               <Badge :variant="c.stack === 'unknown' ? 'secondary' : 'info'">{{ c.stack }}</Badge>
+              <span v-if="c.runtime === 'server'" class="cand__tag">服务端</span>
               <span class="mono">{{ c.path }}</span>
             </div>
             <div class="cand__sub">
-              {{ c.manifest }}<template v-if="c.buildCmd"> · {{ c.buildCmd }}</template><template v-else> · 无构建脚本（工具包？）</template>
+              {{ c.reason || c.manifest }}<template v-if="c.buildCmd"> · {{ c.buildCmd }}</template><template v-else> · 无构建脚本</template>
             </div>
           </div>
         </div>
@@ -80,6 +82,7 @@ function confirmAdd() { emit('confirm', [...selected.value]) }
 .cand__main { flex:1; min-width:0; }
 .cand__name { display:flex; align-items:center; gap:var(--s-2); font-size:var(--t-base); }
 .cand__sub { font-size:var(--t-2xs); color:var(--text-tertiary); margin-top:2px; font-family:var(--font-mono); }
+.cand__tag { height:16px; padding:0 5px; display:inline-flex; align-items:center; border:1px solid var(--warning-border); border-radius:var(--r-xs); background:var(--warning-weak); color:var(--warning); font-size:9.5px; }
 .mono { font-family:var(--font-mono); }
 .label { font-size:var(--t-sm); color:var(--text-secondary); }
 .row--between { display:flex; justify-content:space-between; align-items:center; }
