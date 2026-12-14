@@ -133,6 +133,24 @@ jobs:
     needs: [build-macos, build-windows, test-macos, test-windows]
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+
+      # 发布说明取自 CHANGELOG.md 中当前版本段落（见 AGENTS.md「每次发版必须记录改动」）
+      - name: Read release notes from CHANGELOG.md
+        id: notes
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          awk -v heading="## v${version}" '
+            index($0, heading) == 1 { found = 1; next }
+            found && /^## / { exit }
+            found { print }
+          ' CHANGELOG.md > release_notes.md
+          {
+            echo "body<<RELEASE_NOTES_EOF"
+            cat release_notes.md
+            echo "RELEASE_NOTES_EOF"
+          } >> "$GITHUB_OUTPUT"
+
       - uses: actions/download-artifact@v4
         with:
           name: macos-dmg
@@ -148,9 +166,10 @@ jobs:
           files: |
             release/macos/*.dmg
             release/windows/*.exe
-          generate_release_notes: true
           make_latest: true
           body: |
+            ${{ steps.notes.outputs.body }}
+
             ## 下载（按系统选择）
             - `Local Deploy Panel_*_aarch64.dmg` — macOS Apple Silicon（M1/M2/M3/M4）
             - `Local Deploy Panel_*_x64-setup.exe` — Windows 10/11 x64 安装包
