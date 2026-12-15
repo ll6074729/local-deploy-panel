@@ -126,6 +126,32 @@ fn mark_step(ctx: &Ctx, steps: &mut Value, key: &str, status: &str, message: &st
 
 fn is_aborted(ctx: &Ctx) -> bool { *ctx.abort_rx.borrow() }
 
+/// 从错误信息里抽出真实错误码（如 `LDP-0202`）；没有错误码时返回 None。
+/// 拦截「LDP-9999 兜底」只用于用户完全看不到错误码的场景。
+fn error_code_of(msg: &str) -> Option<String> {
+    let idx = msg.find("LDP-")?;
+    let digits: String = msg[idx + 4..].chars().take_while(|c| c.is_ascii_digit()).collect();
+    if digits.len() == 4 { Some(format!("LDP-{digits}")) } else { None }
+}
+
+/// 流水线外的兜底落库：只在运行还没有终态（finished_at IS NULL）时写入，
+/// 避免把 execute 已写好的 ABORTED 覆盖成 FAILED，也避免前端收到两次提示。
+fn record_pipeline_failure(app: &AppHandle, run_id: &str, msg: &str) {
+    let aborted = msg.contains("ABORTED");
+    let status = if aborted { "ABORTED" } else { "FAILED" };
+    let code = if aborted { None } else { Some(error_code_of(msg).unwrap_or_else(|| "LDP-9999".into())) };
+    let updated = match app.state::<AppState>().db.lock() {
+        Ok(db) => db.execute(
+            "UPDATE deploy_run SET status=?1,error_code=COALESCE(?2,error_code),error_message=?3,finished_at=?4 WHERE id=?5 AND finished_at IS NULL",
+            params![status, code, msg, now_ms(), run_id],
+        ).unwrap_or(0),
+        Err(_) => 0,
+    };
+    if updated > 0 {
+        let _ = app.emit("ldp://run-event", LdpEvent { event_type:"error".into(), run_id: run_id.to_string(), status: Some(status.into()), message: Some(msg.to_string()), error_code: code, ..Default::default() });
+    }
+}
+
 pub async fn start_deploy(app: AppHandle, state: &AppState, project_id: String, target_id: String, opts: Value) -> Result<DeployRun> {
     let skip_build = opts.get("skipBuild").and_then(|v| v.as_bool()).unwrap_or(false);
     let skip_install = opts.get("skipInstall").and_then(|v| v.as_bool()).unwrap_or(false);
@@ -138,13 +164,7 @@ pub async fn start_deploy(app: AppHandle, state: &AppState, project_id: String, 
         if let Err(e) = res {
             // execute 内部已经写过失败状态与错误事件；这里只为“进入流水线前”就失败的情况兜底，
             // 避免同一次失败在前端弹两次提示。
-            let updated = match app2.state::<AppState>().db.lock() {
-                Ok(db) => db.execute("UPDATE deploy_run SET status='FAILED',error_message=?1,finished_at=?2 WHERE id=?3 AND finished_at IS NULL", params![e.to_string(), now_ms(), run_id]).unwrap_or(0),
-                Err(_) => 0,
-            };
-            if updated > 0 {
-                let _ = app2.emit("ldp://run-event", LdpEvent { event_type:"error".into(), run_id: run_id.clone(), status: Some("FAILED".into()), message: Some(e.to_string()), error_code: Some("LDP-9999".into()), ..Default::default() });
-            }
+            record_pipeline_failure(&app2, &run_id, &e.to_string());
         }
     });
     Ok(run)
@@ -168,8 +188,7 @@ pub async fn start_rollback(app: AppHandle, state: &AppState, release_id: String
         let state = app2.state::<AppState>();
         let res = execute(app2.clone(), state.inner(), run_id.clone(), true, Some(release_id), false, true).await;
         if let Err(e) = res {
-            let _ = app2.emit("ldp://run-event", LdpEvent { event_type:"error".into(), run_id: run_id.clone(), status: Some("FAILED".into()), message: Some(e.to_string()), error_code: Some("LDP-9999".into()), ..Default::default() });
-            if let Ok(db) = app2.state::<AppState>().db.lock() { let _ = db.execute("UPDATE deploy_run SET status='FAILED',error_message=?1,finished_at=?2 WHERE id=?3", params![e.to_string(), now_ms(), run_id]); }
+            record_pipeline_failure(&app2, &run_id, &e.to_string());
         }
     });
     Ok(run)
@@ -272,12 +291,14 @@ async fn execute(app: AppHandle, state: &AppState, run_id: String, is_rollback: 
             let msg = e.to_string();
             let aborted = msg.contains("ABORTED") || is_aborted(&ctx);
             let status = if aborted { "ABORTED" } else { "FAILED" };
+            // 中止不是错误：不写错误码，状态用 ABORTED；真实失败则透传具体错误码（LDP-9999 只做兜底）
+            let code = if aborted { None } else { Some(error_code_of(&msg).unwrap_or_else(|| "LDP-9999".into())) };
             let cur = step_order_current(&steps);
             if let Some(ref k) = cur {
                 steps[k] = json!({"status": if aborted { "aborted" } else { "failed" }, "message": msg});
             }
-            update_run_steps(&ctx.app, &run_id, &steps, status, cur.as_deref(), Some("LDP-9999"), Some(&msg), true);
-            emit(&ctx, LdpEvent { event_type:"error".into(), step: cur, status: Some(status.into()), message: Some(msg.clone()), error_code: Some("LDP-9999".into()), mode: Some(ctx.run.run_type.clone()), ..Default::default() });
+            update_run_steps(&ctx.app, &run_id, &steps, status, cur.as_deref(), code.as_deref(), Some(&msg), true);
+            emit(&ctx, LdpEvent { event_type:"error".into(), step: cur, status: Some(status.into()), message: Some(msg.clone()), error_code: code, mode: Some(ctx.run.run_type.clone()), ..Default::default() });
             Err(anyhow!(msg))
         }
     }
@@ -420,16 +441,35 @@ fn cleanup_old_releases(ctx: &Ctx) -> Result<()> {
     Ok(())
 }
 
+/// 构建/打包的基准目录：有子项目时是「项目根 + 子项目路径」，否则是项目根。
+/// 子项目的构建命令与产物路径都相对这个目录，和子项目自己识别出来的配置保持一致。
+fn build_base_dir(root: &str, sub: Option<&SubProject>) -> PathBuf {
+    let root_path = PathBuf::from(root);
+    match sub {
+        Some(s) if !s.path.trim().trim_matches('/').is_empty() => root_path.join(s.path.trim().trim_matches('/')),
+        _ => root_path,
+    }
+}
+
+/// 产物目录：与构建命令使用同一个基准目录解析（`.` 或空表示基准目录本身）。
+fn artifact_dir_in(base: &Path, artifact_rel: &str) -> PathBuf {
+    let rel = artifact_rel.trim();
+    if rel.is_empty() || rel == "." { base.to_path_buf() } else { base.join(rel) }
+}
+
 async fn run_build(ctx: &Ctx) -> Result<()> {
     let eff = effective_build(&ctx.project, ctx.sub.as_ref(), Some(&ctx.target));
-    let cwd = &ctx.project.root_path;
+    let cwd = build_base_dir(&ctx.project.root_path, ctx.sub.as_ref()).to_string_lossy().to_string();
+    if ctx.sub.is_some() {
+        emit(ctx, LdpEvent { event_type:"log".into(), level: Some("info".into()), log: Some(format!("构建工作目录: {cwd}")), ..Default::default() });
+    }
 
     if eff.install_cmd.is_empty() {
         emit(ctx, LdpEvent { event_type:"log".into(), level: Some("info".into()), log: Some("无安装步骤，跳过依赖安装。".into()), ..Default::default() });
     } else if ctx.skip_install {
         emit(ctx, LdpEvent { event_type:"log".into(), level: Some("info".into()), log: Some("一键部署已选择共享安装，本次跳过依赖安装。".into()), ..Default::default() });
     } else if eff.run_install {
-        run_step_cmd(ctx, &eff.install_cmd, cwd, "安装").await?;
+        run_step_cmd(ctx, &eff.install_cmd, &cwd, "安装").await?;
     } else {
         emit(ctx, LdpEvent { event_type:"log".into(), level: Some("info".into()), log: Some("已跳过安装命令（使用本地已有依赖）。".into()), ..Default::default() });
     }
@@ -437,7 +477,7 @@ async fn run_build(ctx: &Ctx) -> Result<()> {
     if eff.build_cmd.is_empty() {
         return Err(anyhow!("LDP-0203: 未配置构建命令，请在项目或目标中填写"));
     }
-    run_step_cmd(ctx, &eff.build_cmd, cwd, "构建").await?;
+    run_step_cmd(ctx, &eff.build_cmd, &cwd, "构建").await?;
     Ok(())
 }
 
@@ -482,10 +522,10 @@ fn shell_path() -> &'static str {
     })
 }
 
-/// 构造一个在项目目录里执行命令的 shell（macOS 补齐 GUI 缺失的 PATH，Windows 用 cmd）。
+/// 构造一个在工作目录里执行命令的 shell（macOS 补齐 GUI 缺失的 PATH，Linux 用 sh，Windows 用 cmd）。
 fn shell_command(cmd: &str, cwd: &str) -> Result<Command> {
     if !Path::new(cwd).is_dir() {
-        return Err(anyhow!("LDP-0201: 项目根目录不存在: {cwd}"));
+        return Err(anyhow!("LDP-0201: 构建目录不存在: {cwd}"));
     }
     #[cfg(target_os = "macos")]
     let mut c = {
@@ -493,7 +533,13 @@ fn shell_command(cmd: &str, cwd: &str) -> Result<Command> {
         c.arg("-lc").arg(cmd).current_dir(cwd).env("PATH", shell_path());
         c
     };
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let mut c = {
+        let mut c = Command::new("sh");
+        c.arg("-lc").arg(cmd).current_dir(cwd);
+        c
+    };
+    #[cfg(windows)]
     let mut c = {
         let mut c = Command::new("cmd");
         c.arg("/C").arg(cmd).current_dir(cwd);
@@ -547,7 +593,16 @@ fn pack_artifact(ctx: &Ctx) -> Result<(PathBuf, String)> {
         return Err(anyhow!("LDP-0204: 请先配置产物路径（如 dist），可在项目详情中重新识别或手动填写"));
     }
     let root = Path::new(&ctx.project.root_path);
-    let artifact_dir = if artifact_rel == "." { root.to_path_buf() } else { root.join(artifact_rel) };
+    let base = build_base_dir(&ctx.project.root_path, ctx.sub.as_ref());
+    let mut artifact_dir = artifact_dir_in(&base, artifact_rel);
+    // 兼容旧配置：子项目产物路径曾经按项目根解析过，子项目基准下找不到时再按项目根找一次。
+    if !artifact_dir.exists() && ctx.sub.is_some() {
+        let legacy = artifact_dir_in(root, artifact_rel);
+        if legacy.exists() {
+            emit(ctx, LdpEvent { event_type:"log".into(), level: Some("warn".into()), log: Some(format!("产物路径 {} 按子项目未找到，回退按项目根解析 -> {}", artifact_rel, legacy.display())), ..Default::default() });
+            artifact_dir = legacy;
+        }
+    }
     if !artifact_dir.exists() { return Err(anyhow!("LDP-0204: 产物路径不存在: {}", artifact_dir.display())); }
     let mut has_any = false;
     if artifact_dir.is_dir() { for e in fs::read_dir(&artifact_dir)? { e?; has_any = true; break; } } else { has_any = true; }
@@ -597,6 +652,52 @@ fn pack_artifact(ctx: &Ctx) -> Result<(PathBuf, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
+
+    fn sub_project(path: &str) -> SubProject {
+        SubProject { id: "sub1".into(), project_id: "p1".into(), path: path.into(), name: "web".into(), stack_type: "vue".into(), build_config: json!({}), infer_result: None, created_at: 0, ignored: false }
+    }
+
+    #[test]
+    fn build_base_is_root_without_sub_project() {
+        let dir = std::env::temp_dir().join("ldp-test-rootsub-root-only");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("dist")).unwrap();
+        let root = dir.to_string_lossy().to_string();
+        // 无子项目：cwd = 项目根，产物按项目根解析
+        assert_eq!(build_base_dir(&root, None), dir);
+        assert_eq!(artifact_dir_in(&build_base_dir(&root, None), "dist"), dir.join("dist"));
+        // "." 表示基准目录本身
+        assert_eq!(artifact_dir_in(&build_base_dir(&root, None), "."), dir);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn build_base_joins_sub_project_path() {
+        let dir = std::env::temp_dir().join("ldp-test-rootsub-with-sub");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("apps/web/dist")).unwrap();
+        let root = dir.to_string_lossy().to_string();
+        let sub = sub_project("apps/web");
+        // 有子项目：cwd = root + 子项目路径，产物按同一路径解析
+        let base = build_base_dir(&root, Some(&sub));
+        assert_eq!(base, dir.join("apps/web"));
+        assert_eq!(artifact_dir_in(&base, "dist"), dir.join("apps/web/dist"));
+        // 子项目路径带首尾斜杠时仍落在同一目录
+        let sub_slash = sub_project("/apps/web/");
+        assert_eq!(build_base_dir(&root, Some(&sub_slash)), dir.join("apps/web"));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn error_code_is_taken_from_message() {
+        assert_eq!(error_code_of("LDP-0202: 构建命令失败: pnpm build").as_deref(), Some("LDP-0202"));
+        assert_eq!(error_code_of("上传失败 LDP-0303: 超时").as_deref(), Some("LDP-0303"));
+        assert_eq!(error_code_of("ABORTED"), None);
+        assert_eq!(error_code_of("ssh: connect to host failed"), None);
+        // 位数不够不当作错误码
+        assert_eq!(error_code_of("LDP-12: 无效"), None);
+    }
 
     #[test]
     fn safe_component_replaces_bad_chars() {

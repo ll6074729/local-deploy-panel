@@ -101,7 +101,7 @@ function currentOf(targetId: string) {
               <TableCell><div class="mono rec-path" :title="r.artifactPath">{{ r.artifactPath }}</div></TableCell>
               <TableCell class="col-r" style="white-space:nowrap">
                 <Button variant="ghost" size='sm' :disabled="currentOf(r.targetId) === r.id || r.status !== 'AVAILABLE'"
-                  @click="emit('rollback', r)">{{ currentOf(r.targetId) === r.id ? '已在线' : '回滚到此处' }}</Button>
+                  @click="emit('rollback', r)">{{ currentOf(r.targetId) === r.id ? '已在线' : r.status !== 'AVAILABLE' ? '不可回滚' : '回滚到此处' }}</Button>
                 <Button variant="ghost" size='sm' v-if="(r.location || 'local') !== 'remote'" @click="emit('reveal', r)">文件位置</Button>
               </TableCell>
             </TableRow>

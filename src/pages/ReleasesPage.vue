@@ -98,7 +98,7 @@ async function deleteSelected() {
 <template>
   <div>
     <div class="body">
-      <PageHeader kicker="RELEASES" section="本地版本库" title="版本管理" subtitle="每次成功部署都会把产物存进本地版本库，回滚不重新构建，只切远端软链。">
+      <PageHeader kicker="RELEASES" section="本地版本库" title="版本管理" subtitle="每次成功部署都会把产物存进本地版本库，回滚不重新构建，直接重新上传所选版本包。">
         <template #badge><span class="count-pill">{{ String(store.releases.length).padStart(2, '0') }}</span></template>
         <template #actions>
           <button class="btn btn--ghost btn--sm" :disabled="!missing.length || isBusy" @click="cleanupMissing">清理已失效版本</button>
@@ -194,6 +194,7 @@ async function deleteSelected() {
           <span class="td td--act">
             <span v-if="isCurrent(r)" class="act-muted">已在线</span>
             <button v-else-if="r.status === 'MISSING'" class="act-link" :disabled="isBusy" @click="removeOne(r.id)">清理记录</button>
+            <button v-else-if="r.status !== 'AVAILABLE'" class="act-link" disabled>不可回滚</button>
             <button v-else class="btn btn--soft btn--sm" :disabled="isBusy" @click="confirmRollback={releaseId:r.id,targetId:r.targetId}">回滚到此处</button>
           </span>
         </div>
@@ -228,7 +229,7 @@ async function deleteSelected() {
             <div class="retention__d">远端清理需手动 ssh 处理</div>
           </div>
         </div>
-        <div class="retention__note">手动删除不可撤销，但只影响本地版本库；线上目录与软链不受影响。</div>
+        <div class="retention__note">手动删除不可撤销，但只影响本地版本库；远端目录线上内容不受影响。</div>
       </div>
 
       <div class="statusbar">
@@ -258,8 +259,8 @@ async function deleteSelected() {
             <span class="rb-v rb-mono">{{ rollbackRelease?.version || '—' }}</span>
           </div>
         </div>
-        <p class="rb-desc">将把目标切回所选版本，跳过构建。回滚会生成一条新的回滚记录，不覆盖原部署记录；原版本仍保留，可再次回滚回来。</p>
-        <div class="rb-warn">切换是原子操作：先指向新目录再更新软链，失败自动回退，不会出现半截状态。</div>
+        <p class="rb-desc">将把所选版本重新上传并解压到目标目录，跳过构建。回滚会生成一条新的回滚记录，不覆盖原部署记录；原版本仍保留，可再次回滚回来。</p>
+        <div class="rb-warn">回滚会覆盖目标目录中的同名文件；本地版本库与运行记录不受影响。</div>
         <DialogFooter class="rb-foot">
           <span class="rb-foot__hint">回滚不重新构建</span>
           <Button variant="outline" @click="confirmRollback=null" :disabled="actionBusy">取消</Button>

@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
-import type { Project, Server, Target, Release, DeployRun, Settings } from '../types'
+import type { Project, Server, Target, Release, DeployRun, Settings, PlatformInfo } from '../types'
 import { api } from '../lib/api'
 
 export const useAppStore = defineStore('app', () => {
@@ -10,6 +10,8 @@ export const useAppStore = defineStore('app', () => {
   const releases = ref<Release[]>([])
   const runs = ref<DeployRun[]>([])
   const settings = ref<Settings>({ keepReleases: 3, logKeepDays: 30, diskThresholdGb: 20, releaseDir: '', autoCleanup: true })
+  /** 真实平台与数据目录（来自后端，界面不写死 macOS 路径） */
+  const platform = ref<PlatformInfo | null>(null)
   const loading = ref(false)
   const ready = ref(false)
 
@@ -22,8 +24,8 @@ export const useAppStore = defineStore('app', () => {
     loading.value = true
     try {
       // 单项失败不应阻断整个应用：每个接口独立处理。
-      const [p, s, t, r, ru, set] = await Promise.allSettled([
-        api.listProjects(), api.listServers(), api.listTargets(), api.listReleases(), api.listRuns(50), api.getSettings()
+      const [p, s, t, r, ru, set, plat] = await Promise.allSettled([
+        api.listProjects(), api.listServers(), api.listTargets(), api.listReleases(), api.listRuns(50), api.getSettings(), api.getPlatformInfo()
       ])
       if (p.status === 'fulfilled') projects.value = p.value
       if (s.status === 'fulfilled') servers.value = s.value
@@ -31,6 +33,7 @@ export const useAppStore = defineStore('app', () => {
       if (r.status === 'fulfilled') releases.value = r.value
       if (ru.status === 'fulfilled') runs.value = ru.value
       if (set.status === 'fulfilled') settings.value = set.value
+      if (plat.status === 'fulfilled') platform.value = plat.value
       ready.value = true
     } finally { loading.value = false }
   }
@@ -41,6 +44,7 @@ export const useAppStore = defineStore('app', () => {
   async function refreshReleases(filter?: any) { releases.value = await api.listReleases(filter) }
   async function refreshRuns() { runs.value = await api.listRuns(50) }
   async function refreshSettings() { settings.value = await api.getSettings() }
+  async function refreshPlatform() { try { platform.value = await api.getPlatformInfo() } catch { /* 平台信息拿不到时界面不显示 */ } }
 
   /** 级联删除/部署后的失效刷新：调用方声明哪些片段失效，不必记住排列组合 */
   type StoreKind = 'projects' | 'servers' | 'targets' | 'releases' | 'runs' | 'settings'
@@ -66,8 +70,8 @@ export const useAppStore = defineStore('app', () => {
     if (i >= 0) runs.value[i] = run; else runs.value.unshift(run)
   }
 
-  return { projects, servers, targets, releases, runs, settings, loading, ready,
+  return { projects, servers, targets, releases, runs, settings, platform, loading, ready,
     projectById, serverById, targetById, releaseById,
-    bootstrap, refreshProjects, refreshServers, refreshTargets, refreshReleases, refreshRuns, refreshSettings,
+    bootstrap, refreshProjects, refreshServers, refreshTargets, refreshReleases, refreshRuns, refreshSettings, refreshPlatform,
     invalidate, refreshAfterCascadeDelete, upsertRun }
 })

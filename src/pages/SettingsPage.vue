@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import PageHeader from '@/components/PageHeader.vue'
-import { fmtBytes } from '@/lib/format'
+import { fmtBytes, platformLabel } from '@/lib/format'
 import { Switch } from '@/components/ui/switch'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
-import { ref, onMounted } from 'vue'
+import { ref, onMounted, computed } from 'vue'
 import { useAppStore } from '../stores/app'
 import { useConfirmStore } from '../stores/confirm'
 import { useToastStore } from '../stores/toast'
@@ -29,8 +29,10 @@ const diag = ref('')
 const saving = ref(false)
 const saveErr = ref('')
 const saveOk = ref(false)
+// 平台文案来自后端（真实 OS / ARCH），不再写死 macOS · Apple Silicon
+const platformText = computed(() => platformLabel(store.platform?.os, store.platform?.arch))
 
-onMounted(async () => { s.value = { ...store.settings }; diag.value = await api.getDiagnostics().catch(() => '') })
+onMounted(async () => { s.value = { ...store.settings }; diag.value = await api.getDiagnostics().catch(() => ''); await store.refreshPlatform() })
 async function save() {
   saving.value = true; saveErr.value = ''; saveOk.value = false
   try { s.value = await api.saveSettings(s.value); await store.refreshSettings(); saveOk.value = true; setTimeout(()=>saveOk.value=false, 2000) }
@@ -55,11 +57,21 @@ const clearing = ref(false)
 onMounted(() => { api.getDataInfo().then(d => dataInfo.value = d).catch(() => {}) })
 async function openDataDir() { if (dataInfo.value) { try { await api.revealPath(dataInfo.value.appDir) } catch(e:any) { saveErr.value = String(e?.message || e) } } }
 async function clearAll() {
-  if (!await ask.ask({ title: '清除全部本机数据？', message: '将删除：所有项目/服务器/目标配置、部署与运行记录、本地版本包、部署日志、钥匙串中保存的服务器凭据。\n\n此操作不可恢复，请确认不再需要这些数据。', danger: true, confirmText: '清除全部数据', doubleConfirm: true, subject: '数据清除' })) return
+  if (!await ask.ask({
+    title: '清除全部本机数据？',
+    message: '将删除：所有项目/服务器/目标配置、部署与运行记录、本地版本包、部署日志、钥匙串中保存的服务器凭据。\n\n此操作不可恢复，请确认不再需要这些数据。',
+    danger: true,
+    confirmText: '清除全部数据',
+    doubleConfirm: true,
+    doubleConfirmMessage: '再次确认：所有配置、记录、版本包、日志与本机保存的凭据都会被永久删除，无法恢复。',
+    doubleConfirmText: '确认清除',
+    subject: '数据清除',
+  })) return
   clearing.value = true; saveErr.value = ''
   try {
     await api.clearAllData()
     await store.bootstrap()
+    // 清完重新拉占用信息，避免页面仍显示旧体积
     dataInfo.value = await api.getDataInfo()
     toast.push('success', '已清除全部本机数据')
   } catch (e:any) { saveErr.value = String(e?.message || e) }
@@ -121,7 +133,7 @@ onMounted(async () => { api.checkUpdate().then(i => upd.value = i).catch(() => {
           <button v-for="(n, i) in sections" :key="n.id" :class="{ 'is-on': activeSection === n.id }" @click="jump(n.id)">
             <span class="set-nav__idx mono">{{ String(i + 1).padStart(2, '0') }}</span>{{ n.label }}
           </button>
-          <div class="set-nav__note">保存后写入 config.json</div>
+          <div class="set-nav__note">保存后写入本机数据库（ldp.db），不上传</div>
         </aside>
 
         <div class="set-main">
@@ -169,7 +181,7 @@ onMounted(async () => { api.checkUpdate().then(i => upd.value = i).catch(() => {
               <div class="set-row">
                 <div class="set-row__main">
                   <div class="set-row__t">当前版本</div>
-                  <div class="set-row__d mono">v{{ upd?.currentVersion || '0.1.0' }} · macOS · Apple Silicon</div>
+                  <div class="set-row__d mono">v{{ upd?.currentVersion || '0.1.0' }}<template v-if="platformText"> · {{ platformText }}</template></div>
                 </div>
                 <div class="set-row__ctl"><button class="btn btn--outline btn--sm" :disabled="updChecking" @click="checkUpdate">{{ updChecking ? '检查中…' : '检查更新' }}</button></div>
               </div>
@@ -200,8 +212,8 @@ onMounted(async () => { api.checkUpdate().then(i => upd.value = i).catch(() => {
             </div>
             <div class="set-card">
               <div class="set-row">
-                <div class="set-row__main"><div class="set-row__t">数据存储位置</div><div class="set-row__d mono">{{ dataInfo?.appDir || '…' }}</div></div>
-                <div class="set-row__ctl"><button class="btn btn--outline btn--sm" @click="openDataDir">在 Finder 中打开</button></div>
+                <div class="set-row__main"><div class="set-row__t">数据存储位置</div><div class="set-row__d mono">{{ dataInfo?.appDir || store.platform?.appDir || '…' }}</div></div>
+                <div class="set-row__ctl"><button class="btn btn--outline btn--sm" @click="openDataDir">在文件管理器中打开</button></div>
               </div>
               <div class="set-row">
                 <div class="set-row__main"><div class="set-row__t">占用</div></div>
@@ -227,7 +239,7 @@ onMounted(async () => { api.checkUpdate().then(i => upd.value = i).catch(() => {
 
           <div class="set-foot">
             <span>本工具不上传任何项目信息、路径、凭据或日志 · 全部数据保存在本机</span>
-            <span class="mono">config.json</span>
+            <span class="mono">ldp.db</span>
           </div>
         </div>
       </div>

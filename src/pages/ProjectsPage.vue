@@ -52,15 +52,17 @@ const stepLabel: Record<string, string> = {
   upload: '上传', switch: '切换', postAction: '后置命令', done: '完成',
 }
 const nextHint = computed(() => {
+  // 只提示真正失败的运行；用户主动中止（ABORTED）不需要处理，不看错误码推断
   const failed = store.runs.find(r => r.status === 'FAILED')
   if (!failed) return null
   const p = store.projectById[failed.projectId]
   if (!p) return null
   const step = stepLabel[failed.currentStep || ''] || '执行'
+  const reason = failed.errorCode ? `（${failed.errorCode}）` : ''
   return {
     projectId: p.id,
     projectName: p.name,
-    text: `检查「${p.name}」的部署配置 —— 上次在${step}这一步中止（${failed.errorCode || 'FAILED'}），没有上线。`,
+    text: `检查「${p.name}」的部署配置 —— 上次在${step}这一步失败${reason}，没有上线。`,
   }
 })
 const recentRuns = computed(() => store.runs.slice(0, 4))
@@ -468,7 +470,7 @@ async function createProject() {
       </div>
 
       <div class="statusbar">
-        <span class="mono">数据保存在 ~/Library/Application Support/ldp</span>
+        <span class="mono">数据保存在 {{ store.platform?.appDir || '本机数据目录' }}</span>
         <span class="grow"></span>
         <span class="mono">最后扫描 {{ fmtTimeShort(Date.now()) }}</span>
       </div>

@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { envTagMeta } from '@/lib/format'
+import { envTagMeta, platformLabel } from '@/lib/format'
 import { useRunEvents } from './composables/useRunEvents'
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { RouterView, RouterLink, useRoute } from 'vue-router'
 import { useAppStore } from './stores/app'
 import { useToastStore } from './stores/toast'
@@ -21,6 +21,8 @@ const isMac = /Macintosh|Mac OS/i.test(navigator.userAgent)
 
 // 应用版本（动态读取，避免发版时漏改 UI 里的写死版本号）
 const appVersion = ref('v0.1.0')
+// 平台文案来自后端（macOS / Windows / Linux + 架构），不再写死
+const platformText = computed(() => platformLabel(store.platform?.os, store.platform?.arch))
 
 // ---- 明暗主题 ----
 const theme = ref<'dark' | 'light'>(
@@ -79,8 +81,11 @@ async function onRunEvent(e: { type: string; runId: string; status?: string; mes
   const env = target ? `（${envLabel(target.envTag)}）` : ''
   const isRollback = (e.mode || run?.type) === 'rollback'
   const verb = isRollback ? '回滚' : '部署'
+  // 状态以运行状态为准：ABORTED 是用户主动中止，不是失败
   if (e.type === 'result' && e.status === 'SUCCESS') {
     toast.push('success', `${verb}成功${env}`, scope, e.runId)
+  } else if (e.type === 'error' && e.status === 'ABORTED') {
+    toast.push('info', `${verb}已中止`, scope, e.runId)
   } else if (e.type === 'error') {
     toast.push('error', `${verb}失败${env}`, e.message || scope, e.runId)
   }
@@ -102,7 +107,7 @@ const nav = [
       <div class="titlebar__name" data-tauri-drag-region>本地部署面板</div>
       <div class="titlebar__tools">
         <button class="theme-btn" :title="theme === 'dark' ? '切换到浅色' : '切换到深色'" @click="toggleTheme">{{ theme === 'dark' ? '☀' : '☾' }}</button>
-        <span class="titlebar__meta">macOS · Apple Silicon</span>
+        <span v-if="platformText" class="titlebar__meta mono">{{ platformText }}</span>
       </div>
     </header>
     <div class="app-body">

@@ -37,7 +37,8 @@ pub fn save_target(state: State<'_, AppState>, target: Value) -> Result<Target, 
     let mut t: Target = serde_json::from_value(target).map_err(|e| e.to_string())?;
     if t.id.is_empty() { t.id = new_id("tgt"); }
     if t.created_at == 0 { t.created_at = now_ms(); }
-    if t.deploy_mode.is_empty() { t.deploy_mode = "versioned".into(); }
+    // deploy_mode 为历史字段：部署链路统一「就地覆盖」，写入默认值只为保持旧数据可读
+    if t.deploy_mode.is_empty() { t.deploy_mode = "overwrite".into(); }
     t.env_tag = t.env_tag.trim().to_string();
     if t.env_tag.is_empty() { t.env_tag = "test".into(); }
     if t.env_tag.chars().count() > 20 {

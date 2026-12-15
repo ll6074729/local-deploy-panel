@@ -70,3 +70,14 @@ export function runTypeLabel(type?: string): string {
 export function joinRel(root: string, rel: string): string {
   return `${root.replace(/\/+$/, '')}/${rel.replace(/^\/+|\/+$/g, '')}`
 }
+
+/** 后端平台信息 → 界面文案（如「macOS · Apple Silicon」「Linux · x64」） */
+export function platformLabel(os?: string, arch?: string): string {
+  if (!os) return ''
+  const osLabel = ({ macos: 'macOS', windows: 'Windows', linux: 'Linux' } as Record<string, string>)[os] || os
+  if (!arch) return osLabel
+  const archMap: Record<string, string> = os === 'macos'
+    ? { aarch64: 'Apple Silicon', x86_64: 'Intel' }
+    : { aarch64: 'arm64', x86_64: 'x64' }
+  return `${osLabel} · ${archMap[arch] || arch}`
+}
