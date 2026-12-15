@@ -28,10 +28,14 @@ export function mergeBuildConfig(
   const modeOf = (c: TargetBuildConfig) => c.installMode || 'inherit'
   const tMode = modeOf(tbc)
   const sMode = modeOf(sbc)
+  const subFlag = typeof sbc.runInstall === 'boolean' ? sbc.runInstall : undefined
+  // 优先级与后端 models.rs::effective_build 一致：
+  // 目标 installMode → 子项目 installMode → 子项目 runInstall（显式）→ 项目 runInstall
   const runInstall = tMode === 'run' ? true
     : tMode === 'skip' ? false
     : sMode === 'run' ? true
     : sMode === 'skip' ? false
+    : subFlag !== undefined ? subFlag
     : pbc.runInstall !== false
 
   const pick = (k: keyof TargetBuildConfig) =>

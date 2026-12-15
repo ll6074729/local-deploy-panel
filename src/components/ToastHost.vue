@@ -28,7 +28,7 @@ function onClick(runId?: string) {
             <div v-if="t.detail" class="toast__detail">{{ t.detail }}</div>
           </div>
           <button v-if="t.runId" class="toast__act" @click.stop="onClick(t.runId)">查看</button>
-          <button v-else class="toast__close" @click.stop="store.dismiss(t.id)">✕</button>
+          <button class="toast__close" :title="`关闭（${t.kind === 'error' ? 10 : 5} 秒后自动消失）`" @click.stop="store.dismiss(t.id)">✕</button>
         </div>
       </TransitionGroup>
     </div>

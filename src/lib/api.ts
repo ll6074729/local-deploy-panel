@@ -50,7 +50,8 @@ export const api = {
   listReleases: (filter?: { projectId?: string; targetId?: string }) => call<Release[]>('list_releases', { filter: filter ?? {} }),
   deleteReleases: (ids: string[]) => call<void>('delete_releases', { ids }),
 
-  startDeploy: (projectId: string, targetId: string, opts?: { skipBuild?: boolean }) => call<DeployRun>('start_deploy', { projectId, targetId, opts: opts ?? {} }),
+  startDeploy: (projectId: string, targetId: string, opts?: { skipBuild?: boolean; skipInstall?: boolean }) => call<DeployRun>('start_deploy', { projectId, targetId, opts: opts ?? {} }),
+  runSharedInstall: (projectId: string) => call<string>('run_shared_install', { projectId }),
   startRollback: (releaseId: string, targetId: string) => call<DeployRun>('start_rollback', { releaseId, targetId }),
   abortDeploy: (runId: string) => call<void>('abort_deploy', { runId }),
   getRun: (runId: string) => call<DeployRun | null>('get_run', { runId }),
@@ -220,5 +221,6 @@ function mock(cmd: string, args?: any): any {
     return run
   }
   if (cmd === 'abort_deploy' || cmd === 'delete_run_log' || cmd === 'delete_releases' || cmd === 'delete_run') return undefined
+  if (cmd === 'run_shared_install') return 'pnpm install --frozen-lockfile'
   return null
 }

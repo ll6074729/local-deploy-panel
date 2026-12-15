@@ -22,6 +22,8 @@ pub(crate) struct Ctx {
     abort_rx: watch::Receiver<bool>,
     log_file: PathBuf,
     caches_dir: PathBuf,
+    /// 一键部署选择“仓库共享安装”时，各目标只构建、不再重复安装
+    skip_install: bool,
 }
 
 fn emit(ctx: &Ctx, mut ev: LdpEvent) {
@@ -126,15 +128,23 @@ fn is_aborted(ctx: &Ctx) -> bool { *ctx.abort_rx.borrow() }
 
 pub async fn start_deploy(app: AppHandle, state: &AppState, project_id: String, target_id: String, opts: Value) -> Result<DeployRun> {
     let skip_build = opts.get("skipBuild").and_then(|v| v.as_bool()).unwrap_or(false);
+    let skip_install = opts.get("skipInstall").and_then(|v| v.as_bool()).unwrap_or(false);
     let run = create_run(state, &project_id, &target_id, "deploy", None, None)?;
     let app2 = app.clone();
     let run_id = run.id.clone();
     tokio::spawn(async move {
         let state = app2.state::<AppState>();
-        let res = execute(app2.clone(), state.inner(), run_id.clone(), false, None, skip_build).await;
+        let res = execute(app2.clone(), state.inner(), run_id.clone(), false, None, skip_build, skip_install).await;
         if let Err(e) = res {
-            let _ = app2.emit("ldp://run-event", LdpEvent { event_type:"error".into(), run_id: run_id.clone(), status: Some("FAILED".into()), message: Some(e.to_string()), error_code: Some("LDP-9999".into()), ..Default::default() });
-            if let Ok(db) = app2.state::<AppState>().db.lock() { let _ = db.execute("UPDATE deploy_run SET status='FAILED',error_message=?1,finished_at=?2 WHERE id=?3", params![e.to_string(), now_ms(), run_id]); }
+            // execute 内部已经写过失败状态与错误事件；这里只为“进入流水线前”就失败的情况兜底，
+            // 避免同一次失败在前端弹两次提示。
+            let updated = match app2.state::<AppState>().db.lock() {
+                Ok(db) => db.execute("UPDATE deploy_run SET status='FAILED',error_message=?1,finished_at=?2 WHERE id=?3 AND finished_at IS NULL", params![e.to_string(), now_ms(), run_id]).unwrap_or(0),
+                Err(_) => 0,
+            };
+            if updated > 0 {
+                let _ = app2.emit("ldp://run-event", LdpEvent { event_type:"error".into(), run_id: run_id.clone(), status: Some("FAILED".into()), message: Some(e.to_string()), error_code: Some("LDP-9999".into()), ..Default::default() });
+            }
         }
     });
     Ok(run)
@@ -156,13 +166,44 @@ pub async fn start_rollback(app: AppHandle, state: &AppState, release_id: String
     let run_id = run.id.clone();
     tokio::spawn(async move {
         let state = app2.state::<AppState>();
-        let res = execute(app2.clone(), state.inner(), run_id.clone(), true, Some(release_id), false).await;
+        let res = execute(app2.clone(), state.inner(), run_id.clone(), true, Some(release_id), false, true).await;
         if let Err(e) = res {
             let _ = app2.emit("ldp://run-event", LdpEvent { event_type:"error".into(), run_id: run_id.clone(), status: Some("FAILED".into()), message: Some(e.to_string()), error_code: Some("LDP-9999".into()), ..Default::default() });
             if let Ok(db) = app2.state::<AppState>().db.lock() { let _ = db.execute("UPDATE deploy_run SET status='FAILED',error_message=?1,finished_at=?2 WHERE id=?3", params![e.to_string(), now_ms(), run_id]); }
         }
     });
     Ok(run)
+}
+
+/// 共享安装：在项目根目录只执行一次安装命令（一键部署勾选“仓库共享安装”时使用），
+/// 之后各目标带 `skipInstall` 发起，避免重复安装。
+pub async fn run_install_once(state: &AppState, project_id: &str) -> Result<String> {
+    let project = {
+        let db = state.db.lock().map_err(|e| anyhow!(e.to_string()))?;
+        load_project(&db, project_id)?
+    };
+    let eff = effective_build(&project, None, None);
+    let cmd = eff.install_cmd.trim().to_string();
+    if cmd.is_empty() {
+        return Ok(String::new());
+    }
+    let mut c = shell_command(&cmd, &project.root_path)?;
+    let out = c.output().await.context("spawn install shell")?;
+    if !out.status.success() {
+        return Err(anyhow!("LDP-0202: 共享安装失败: {cmd}{}", tail_lines(&out, 20)));
+    }
+    Ok(cmd)
+}
+
+fn tail_lines(out: &std::process::Output, n: usize) -> String {
+    let mut text = String::from_utf8_lossy(&out.stdout).to_string();
+    text.push_str(&String::from_utf8_lossy(&out.stderr));
+    let lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
+    if lines.is_empty() {
+        return String::new();
+    }
+    let start = lines.len().saturating_sub(n);
+    format!("\n{}", lines[start..].join("\n"))
 }
 
 fn create_run(state: &AppState, project_id: &str, target_id: &str, run_type: &str, from: Option<String>, to: Option<String>) -> Result<DeployRun> {
@@ -178,7 +219,7 @@ fn create_run(state: &AppState, project_id: &str, target_id: &str, run_type: &st
     Ok(run)
 }
 
-async fn execute(app: AppHandle, state: &AppState, run_id: String, is_rollback: bool, rollback_release_id: Option<String>, skip_build: bool) -> Result<()> {
+async fn execute(app: AppHandle, state: &AppState, run_id: String, is_rollback: bool, rollback_release_id: Option<String>, skip_build: bool, skip_install: bool) -> Result<()> {
     let (project, server, target, settings, run) = {
         let db = state.db.lock().map_err(|e| anyhow!(e.to_string()))?;
         let run: DeployRun = db.query_row("SELECT id,project_id,target_id,type,from_release_id,to_release_id,release_id,status,current_step,error_code,error_message,started_at,finished_at,log_path,steps FROM deploy_run WHERE id=?1", params![run_id], |r| {
@@ -208,7 +249,7 @@ async fn execute(app: AppHandle, state: &AppState, run_id: String, is_rollback: 
         }
         None => None,
     };
-    let ctx = Ctx { app: app.clone(), app_dir: state.app_dir.clone(), run: run.clone(), project, server, target, sub, settings, abort_rx, log_file, caches_dir: state.caches_dir() };
+    let ctx = Ctx { app: app.clone(), app_dir: state.app_dir.clone(), run: run.clone(), project, server, target, sub, settings, abort_rx, log_file, caches_dir: state.caches_dir(), skip_install };
     let mut steps = init_steps();
 
     let result = run_pipeline(&ctx, &mut steps, is_rollback, rollback_release_id, skip_build).await;
@@ -385,6 +426,8 @@ async fn run_build(ctx: &Ctx) -> Result<()> {
 
     if eff.install_cmd.is_empty() {
         emit(ctx, LdpEvent { event_type:"log".into(), level: Some("info".into()), log: Some("无安装步骤，跳过依赖安装。".into()), ..Default::default() });
+    } else if ctx.skip_install {
+        emit(ctx, LdpEvent { event_type:"log".into(), level: Some("info".into()), log: Some("一键部署已选择共享安装，本次跳过依赖安装。".into()), ..Default::default() });
     } else if eff.run_install {
         run_step_cmd(ctx, &eff.install_cmd, cwd, "安装").await?;
     } else {
@@ -439,7 +482,8 @@ fn shell_path() -> &'static str {
     })
 }
 
-async fn run_shell(cmd: &str, cwd: &str, ctx: &Ctx) -> Result<std::process::ExitStatus> {
+/// 构造一个在项目目录里执行命令的 shell（macOS 补齐 GUI 缺失的 PATH，Windows 用 cmd）。
+fn shell_command(cmd: &str, cwd: &str) -> Result<Command> {
     if !Path::new(cwd).is_dir() {
         return Err(anyhow!("LDP-0201: 项目根目录不存在: {cwd}"));
     }
@@ -456,6 +500,11 @@ async fn run_shell(cmd: &str, cwd: &str, ctx: &Ctx) -> Result<std::process::Exit
         c
     };
     c.stdout(Stdio::piped()).stderr(Stdio::piped());
+    Ok(c)
+}
+
+async fn run_shell(cmd: &str, cwd: &str, ctx: &Ctx) -> Result<std::process::ExitStatus> {
+    let mut c = shell_command(cmd, cwd)?;
     let mut child = c.spawn().context("spawn shell")?;
     let stdout = child.stdout.take();
     let stderr = child.stderr.take();

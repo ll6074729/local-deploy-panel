@@ -217,7 +217,7 @@ async function wizardSave(advance: boolean) {
   saveErr.value = ''
   try {
     ;(s.buildConfig as any).configured = true
-    if (!s.buildConfig.runInstall) s.buildConfig.runInstall = true
+    // 显式 false 必须原样保存：用户取消勾选“执行安装命令”后不能被改回 true
     await api.saveSubProject(s)
     toast.push('success', '子项目配置已保存', s.name)
     if (advance) {
@@ -258,21 +258,35 @@ const bulkBusy = ref(false)
 function openBulkDeploy() {
   bulkOpen.value = true
 }
-async function runBulkDeploy(ids: string[]) {
+async function runBulkDeploy(ids: string[], opts: { sharedInstall?: boolean } = {}) {
   if (!project.value || !ids.length) return
   const prodNames = ids
     .map(id => targets.value.find(t => t.id === id))
     .filter((t): t is Target => !!t && t.envTag === 'prod')
     .map(t => t.name)
+  const installCmd = (project.value.buildConfig.installCmd || '').trim()
+  const shared = !!opts.sharedInstall && !!installCmd && ids.length > 1
   let msg = `将依次发起 ${ids.length} 个部署任务（并行执行、各自弹结果提示）。`
+  if (installCmd) msg += shared
+    ? `\n\n安装：仓库共享安装一次（${installCmd}），各目标只构建。`
+    : '\n\n安装：每个目标各自执行安装（可在目标里单独跳过）。'
   if (prodNames.length) msg += `\n\n其中【生产环境】：${prodNames.join('、')}，请确认。`
   if (!await ask.ask({ title: '开始一键部署？', message: msg, danger: prodNames.length > 0, confirmText: '开始部署' })) return
   bulkBusy.value = true
   saveErr.value = ''
   try {
+    await persistBeforeDeploy()
+    if (shared) {
+      toast.push('info', '正在共享安装', `${installCmd} · 执行期间请勿关闭窗口`)
+      try { await api.runSharedInstall(project.value.id) }
+      catch (e:any) {
+        toast.push('error', '共享安装失败', `${String(e?.message || e)}\n未发起任何部署。`)
+        return
+      }
+    }
     let firstRunId = ''
     for (const tid of ids) {
-      const run = await api.startDeploy(project.value.id, tid)
+      const run = await api.startDeploy(project.value.id, tid, shared ? { skipInstall: true } : undefined)
       if (!firstRunId) firstRunId = run.id
     }
     await store.refreshRuns()
@@ -332,7 +346,6 @@ async function reinferSub() {
     sub.buildConfig.buildCmd = inf.buildCmd?.value || sub.buildConfig.buildCmd
     sub.buildConfig.artifactPath = inf.artifactPath?.value || sub.buildConfig.artifactPath
     sub.buildConfig.packageManager = inf.packageManager?.value
-    sub.buildConfig.runInstall = sub.buildConfig.runInstall ?? true
     sub.inferResult = inf
     infer.value = inf
     await api.saveSubProject(sub)
@@ -360,7 +373,11 @@ async function saveCurrent() {
   finally { saving.value = false }
 }
 
-const inheritedBuild = computed(() => ({ ...mergeBuildConfig(project.value), backupLocation: project.value?.backupLocation ?? '' }))
+const inheritedBuild = computed(() => {
+  // 目标抽屉里的“继承”按该目标所属子项目解析，避免子项目跳过安装时仍显示“执行”
+  const sub = subProjects.value.find(s => s.id === editingTarget.value?.subProjectId) || selectedSub.value
+  return { ...mergeBuildConfig(project.value, sub), backupLocation: project.value?.backupLocation ?? '' }
+})
 
 const editingEffective = computed(() => {
   const tb = editBuild.value
@@ -477,28 +494,32 @@ async function removeTarget(tid: string) {
   catch (e:any) { saveErr.value = String(e?.message || e) }
 }
 
+/** 部署前保存：项目 + 子项目（默认全部），确保“执行过的命令”就是界面上记住的命令 */
+async function persistBeforeDeploy(subId?: string | null) {
+  if (!project.value) return
+  project.value = await api.saveProject(project.value)
+  const subs = subId ? subProjects.value.filter(s => s.id === subId) : subProjects.value
+  for (const s of subs) await saveSub(s)
+  await store.refreshProjects()
+}
+
 async function deployTarget(tid: string) {
   if (!project.value) return
   saveErr.value = ''
-  // 部署前先保存，确保“执行过的命令”就是记住的命令。
+  const t = targets.value.find(x => x.id === tid)
   try {
-    project.value = await api.saveProject(project.value)
-    await store.refreshProjects()
+    await persistBeforeDeploy(t?.subProjectId)
   } catch (e:any) {
-    saveErr.value = `保存项目失败：${String(e?.message || e)}`
+    saveErr.value = `保存配置失败：${String(e?.message || e)}`
     return
   }
-  const t = targets.value.find(x => x.id === tid)
   if (t?.envTag === 'prod') {
-    const tb = t.buildConfig || {}
-    const buildCmd = tb.buildCmd?.trim() || project.value.buildConfig.buildCmd?.trim() || '未配置'
-    const artifact = tb.artifactPath?.trim() || project.value.buildConfig.artifactPath?.trim() || '未配置'
-    const installMode = tb.installMode || 'inherit'
-    const runInstall = installMode === 'run' ? true : installMode === 'skip' ? false : project.value.buildConfig.runInstall !== false
-    const install = project.value.buildConfig.installCmd?.trim()
-    const installText = !install ? '无' : runInstall ? install : `跳过（${install}）`
-    const subLine = selectedSub.value ? `子项目：${selectedSub.value.name}\n` : ''
-    if (!await ask.ask({ title: '即将部署到【生产环境】', message: `项目：${project.value.name}\n${subLine}目标：${t.name}\n目录：${t.remoteDir}\n\n安装：${installText}\n构建：${buildCmd}\n产物：${artifact}`, danger: true, confirmText: '确认部署' })) return
+    // 用三级合并后的真实配置做确认，避免“界面显示跳过、实际却安装”的不一致
+    const sub = subProjects.value.find(s => s.id === t.subProjectId) || selectedSub.value
+    const eff = mergeBuildConfig(project.value, sub, t)
+    const installText = !eff.installCmd ? '无' : eff.runInstall ? eff.installCmd : `跳过（${eff.installCmd}）`
+    const subLine = sub ? `子项目：${sub.name}\n` : ''
+    if (!await ask.ask({ title: '即将部署到【生产环境】', message: `项目：${project.value.name}\n${subLine}目标：${t.name}\n目录：${t.remoteDir}\n\n安装：${installText}\n构建：${eff.buildCmd || '未配置'}\n产物：${eff.artifactPath || '未配置'}`, danger: true, confirmText: '确认部署' })) return
   }
   try {
     const run = await api.startDeploy(project.value.id, tid)
@@ -511,7 +532,8 @@ async function previewTarget() {
   if (!project.value || !editingTarget.value) return
   try {
     editingTarget.value.buildConfig = { ...editBuild.value }
-    preview.value = await api.previewCommands(project.value, selectedSub.value, editingTarget.value)
+    const sub = subProjects.value.find(s => s.id === editingTarget.value?.subProjectId) || selectedSub.value
+    preview.value = await api.previewCommands(project.value, sub, editingTarget.value)
     showTargetDrawer.value = false
   } catch (e:any) { targetErr.value = String(e?.message || e) }
 }
@@ -695,6 +717,7 @@ async function deleteThisProject() {
               :options="buildOptions"
               :loading="loadingBuildOptions"
               show-install-toggle
+              :inherited-run-install="project?.buildConfig?.runInstall !== false"
               :monorepo="hasSubs ? selectedSub?.inferResult?.layout === 'monorepo' : (infer?.layout === 'monorepo')"
               :browse-root="hasSubs ? subFullPath : (project?.rootPath || '')"
             />
@@ -859,6 +882,7 @@ async function deleteThisProject() {
       :options="wizardBuildOptions"
       :saving="wizardSaving"
       :err="saveErr"
+      :inherited-run-install="project?.buildConfig?.runInstall !== false"
       @save="wizardSave"
       @skip="wizardSkip"
       @close="wizardOpen = false"
@@ -867,6 +891,7 @@ async function deleteThisProject() {
       :open="bulkOpen"
       :rows="bulkDisplayRows"
       :busy="bulkBusy"
+      :install-cmd="(project?.buildConfig?.installCmd || '').trim()"
       @update:open="bulkOpen = $event"
       @start="runBulkDeploy"
     />

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
@@ -16,11 +16,22 @@ const props = defineProps<{
   loading?: boolean
   /** 是否显示"执行安装命令"开关 */
   showInstallToggle?: boolean
+  /** 子项目未显式设置 runInstall 时，继承项目默认值（true/false） */
+  inheritedRunInstall?: boolean
   /** monorepo：显示"构建产物组合"（多命令多产物）编辑器 */
   monorepo?: boolean
   /** 目录浏览根（产物路径选择器） */
   browseRoot?: string
 }>()
+
+/** 安装开关：子项目未显式设置时按项目默认值显示，避免“看着没勾其实在安装”的误导 */
+const installOn = computed(() => props.config.runInstall === undefined
+  ? props.inheritedRunInstall !== false
+  : props.config.runInstall !== false)
+
+function setInstall(v: boolean) {
+  props.config.runInstall = v
+}
 
 function pickBuild(cmd: string) {
   if (!cmd) return
@@ -83,8 +94,9 @@ const pickerTitle = props.monorepo ? '选择产物目录 / 文件' : '选择产�
 <template>
   <div class="bcf">
     <div v-if="showInstallToggle" class="install-row">
-      <Checkbox :model-value="config.runInstall !== false" @update:model-value="(v: any) => config.runInstall = v">执行安装命令</Checkbox>
-      <Input :model-value="String(config.installCmd ?? '')" @update:model-value="(v: any) => config.installCmd = v" :disabled="config.runInstall === false" class="mono install-input" placeholder="如 pnpm install --frozen-lockfile" />
+      <Checkbox :model-value="installOn" @update:model-value="(v: any) => setInstall(v)">执行安装命令</Checkbox>
+      <Input :model-value="String(config.installCmd ?? '')" @update:model-value="(v: any) => config.installCmd = v" :disabled="!installOn" class="mono install-input" placeholder="如 pnpm install --frozen-lockfile" />
+      <span v-if="config.runInstall === undefined && inheritedRunInstall !== undefined" class="hint">继承项目：{{ inheritedRunInstall ? '执行' : '跳过' }}</span>
     </div>
     <div class="build-grid">
       <label class="field"><span class="label">构建命令</span>

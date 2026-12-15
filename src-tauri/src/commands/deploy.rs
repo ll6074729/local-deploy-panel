@@ -19,6 +19,11 @@ pub async fn start_deploy(app: AppHandle, state: State<'_, AppState>, project_id
 }
 
 #[tauri::command]
+pub async fn run_shared_install(state: State<'_, AppState>, project_id: String) -> Result<String, String> {
+    deploy::run_install_once(state.inner(), &project_id).await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 pub async fn start_rollback(app: AppHandle, state: State<'_, AppState>, release_id: String, target_id: String) -> Result<DeployRun, String> {
     deploy::start_rollback(app, state.inner(), release_id, target_id).await.map_err(|e| e.to_string())
 }

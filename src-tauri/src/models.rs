@@ -162,13 +162,18 @@ pub fn effective_build(project: &Project, sub: Option<&SubProject>, target: Opti
     fn mode_of(v: &Value) -> &str {
         v.get("installMode").and_then(|x| x.as_str()).unwrap_or("inherit")
     }
+    fn flag_of(v: &Value) -> Option<bool> {
+        v.get("runInstall").and_then(|x| x.as_bool())
+    }
+    // 优先级：目标 installMode → 子项目 installMode → 子项目 runInstall（显式）→ 项目 runInstall。
+    // 子项目未显式设置时继承项目默认值；显式 false（用户取消勾选）必须原样生效。
     let run_install = match mode_of(tbc) {
         "run" => true,
         "skip" => false,
         _ => match mode_of(sbc) {
             "run" => true,
             "skip" => false,
-            _ => pbc.get("runInstall").and_then(|v| v.as_bool()).unwrap_or(true),
+            _ => flag_of(sbc).or_else(|| flag_of(pbc)).unwrap_or(true),
         },
     };
 
@@ -287,5 +292,47 @@ mod build_tests {
         // legacy data without runInstall -> treated as true
         let p = project(json!({"installCmd":"npm ci", "buildCmd":"npm run build", "artifactPath":"dist"}));
         assert!(effective_build(&p, None, None).run_install);
+    }
+
+    fn sub(bc: Value) -> SubProject {
+        SubProject {
+            id: "s1".into(), project_id: "p1".into(), path: "apps/web".into(), name: "web".into(),
+            stack_type: "vue".into(), build_config: bc, infer_result: None, created_at: 0, ignored: false,
+        }
+    }
+
+    #[test]
+    fn effective_build_honors_sub_project_skip() {
+        // 项目执行安装，但子项目明确取消勾选 → 必须跳过（用户报告的 bug）
+        let p = project(json!({"runInstall": true, "installCmd":"pnpm install", "buildCmd":"pnpm run build", "artifactPath":"dist"}));
+        let s = sub(json!({"runInstall": false, "installCmd":"pnpm install", "buildCmd":"pnpm run build", "artifactPath":"apps/web/dist"}));
+        let e = effective_build(&p, Some(&s), None);
+        assert!(!e.run_install);
+        assert_eq!(e.artifact_path, "apps/web/dist");
+    }
+
+    #[test]
+    fn effective_build_sub_without_flag_inherits_project() {
+        let p = project(json!({"runInstall": false, "installCmd":"pnpm install", "buildCmd":"pnpm run build", "artifactPath":"dist"}));
+        let s = sub(json!({"buildCmd":"pnpm run build"}));
+        assert!(!effective_build(&p, Some(&s), None).run_install);
+        // 子项目显式 run 覆盖项目 skip
+        let s2 = sub(json!({"runInstall": true}));
+        assert!(effective_build(&p, Some(&s2), None).run_install);
+        // 子项目 installMode=skip 覆盖项目 run
+        let s3 = sub(json!({"installMode":"skip"}));
+        assert!(!effective_build(&p, Some(&s3), None).run_install);
+    }
+
+    #[test]
+    fn effective_build_target_mode_still_wins() {
+        let p = project(json!({"runInstall": true, "installCmd":"pnpm install", "buildCmd":"pnpm run build", "artifactPath":"dist"}));
+        let s = sub(json!({"runInstall": false}));
+        let t = target(json!({"installMode":"run"}));
+        assert!(effective_build(&p, Some(&s), Some(&t)).run_install);
+        let t2 = target(json!({"installMode":"skip"}));
+        let p2 = project(json!({"runInstall": true}));
+        let s2 = sub(json!({"runInstall": true}));
+        assert!(!effective_build(&p2, Some(&s2), Some(&t2)).run_install);
     }
 }

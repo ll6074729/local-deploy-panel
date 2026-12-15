@@ -109,7 +109,6 @@ export function useSubProjects(projectId: () => string, rootPath: () => string) 
         buildConfig: {
           installCmd: inf.installCmd?.value || '', buildCmd: inf.buildCmd?.value || '',
           artifactPath: inf.artifactPath?.value || '', packageManager: inf.packageManager?.value,
-          runInstall: true,
         },
         inferResult: inf,
       })

@@ -16,6 +16,8 @@ const props = defineProps<{
   options: BuildOption[]
   saving?: boolean
   err?: string
+  /** 子项目未显式设置时继承的项目安装默认值 */
+  inheritedRunInstall?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -36,7 +38,7 @@ const emit = defineEmits<{
         <DialogDescription><span class="mono">{{ fullPath }}</span></DialogDescription>
       </DialogHeader>
       <Alert v-if="err" variant="destructive"><AlertDescription>{{ err }}</AlertDescription></Alert>
-      <BuildConfigFields v-if="sub" :config="sub.buildConfig" :options="options" show-install-toggle />
+      <BuildConfigFields v-if="sub" :config="sub.buildConfig" :options="options" show-install-toggle :inherited-run-install="inheritedRunInstall" />
       <div class="hint" style="margin-top:var(--s-3)">配置会在保存后记住；后续可随时在详情页修改。</div>
       <DialogFooter class="justify-start">
         <Button variant="ghost" @click="emit('skip')">跳过此子项目</Button>

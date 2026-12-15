@@ -71,6 +71,7 @@ const deletingId = ref('')
 const bulkOpen = ref(false)
 const bulkBusy = ref(false)
 const bulkRows = ref<{ id: string; subName: string; name: string; envTag: string; serverLine: string }[]>([])
+const bulkProjectId = ref('')
 const monitorOpen = ref(false)
 const monitorIds = ref<string[]>([])
 
@@ -78,6 +79,7 @@ const monitorIds = ref<string[]>([])
 async function openProjectBulk(p: { id: string; name: string }) {
   bulkBusy.value = true
   try {
+    bulkProjectId.value = p.id
     let subs: SubProject[] = []
     try { subs = await api.listSubProjects(p.id) } catch { subs = [] }
     bulkRows.value = store.targets
@@ -105,22 +107,35 @@ async function openProjectBulk(p: { id: string; name: string }) {
   } finally { bulkBusy.value = false }
 }
 
-async function runBulkDeploy(ids: string[]) {
+async function runBulkDeploy(ids: string[], opts: { sharedInstall?: boolean } = {}) {
   if (!ids.length) return
   const prodNames = ids
     .map(id => store.targetById[id])
     .filter((t): t is Target => !!t && t.envTag === 'prod')
     .map(t => `${store.projectById[t.projectId]?.name || ''} / ${t.name}`)
+  const installCmd = (store.projectById[bulkProjectId.value]?.buildConfig?.installCmd || '').trim()
+  const shared = !!opts.sharedInstall && !!installCmd && ids.length > 1 && !!bulkProjectId.value
   let msg = `将依次发起 ${ids.length} 个部署任务（并行执行、各自弹结果提示）。`
+  if (installCmd) msg += shared
+    ? `\n\n安装：仓库共享安装一次（${installCmd}），各目标只构建。`
+    : '\n\n安装：每个目标各自执行安装（可在目标里单独跳过）。'
   if (prodNames.length) msg += `\n\n其中【生产环境】：${prodNames.join('、')}，请确认。`
   if (!await ask.ask({ title: '开始一键部署？', message: msg, danger: prodNames.length > 0, confirmText: '开始部署' })) return
   bulkBusy.value = true
   try {
+    if (shared) {
+      toast.push('info', '正在共享安装', `${installCmd} · 执行期间请勿关闭窗口`)
+      try { await api.runSharedInstall(bulkProjectId.value) }
+      catch (e:any) {
+        toast.push('error', '共享安装失败', `${String(e?.message || e)}\n未发起任何部署。`)
+        return
+      }
+    }
     const runs: DeployRun[] = []
     for (const tid of ids) {
       const t = store.targetById[tid]
       if (!t) continue
-      const run = await api.startDeploy(t.projectId, tid)
+      const run = await api.startDeploy(t.projectId, tid, shared ? { skipInstall: true } : undefined)
       runs.push(run)
     }
     await store.refreshRuns()
@@ -363,6 +378,7 @@ async function createProject() {
         :open="bulkOpen"
         :rows="bulkRows"
         :busy="bulkBusy"
+        :install-cmd="(store.projectById[bulkProjectId]?.buildConfig?.installCmd || '').trim()"
         @update:open="bulkOpen = $event"
         @start="runBulkDeploy"
       />

@@ -49,6 +49,7 @@ pub fn run() {
             commands::release::list_releases,
             commands::release::delete_releases,
             commands::deploy::start_deploy,
+            commands::deploy::run_shared_install,
             commands::deploy::start_rollback,
             commands::deploy::abort_deploy,
             commands::deploy::get_run,
