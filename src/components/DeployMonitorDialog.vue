@@ -106,7 +106,7 @@ const statusText = computed(() => {
   if (r.status === 'SUCCESS') return '已完成'
   if (r.status === 'FAILED') return '已失败'
   if (r.status === 'ABORTED') return '已中止'
-  const map: Record<string, string> = { CREATED: '准备中', PRECHECK: '环境预检', BUILDING: '构建', PACKING: '打包', BACKUP: '远端备份', UPLOADING: '传输', SWITCHING: '切换软链', POST_ACTION: '后置命令' }
+  const map: Record<string, string> = { CREATED: '准备中', PRECHECK: '环境预检', BUILDING: '构建', PACKING: '打包', BACKUP: '远端备份', UPLOADING: '传输', SWITCHING: '解压覆盖', POST_ACTION: '后置命令' }
   return map[r.status] || r.status
 })
 
@@ -120,7 +120,7 @@ const elapsedText = computed(() => {
 
 const stepLabel: Record<StepKey, string> = {
   precheck: '环境预检', build: '安装并构建', pack: '打包产物', backup: '远端备份',
-  upload: '上传产物', switch: '切换软链', postAction: '执行后置命令', done: '完成',
+  upload: '上传产物', switch: '解压覆盖远端目录', postAction: '执行后置命令', done: '完成',
 }
 const termLines = computed(() => {
   const r = activeRun.value
@@ -137,8 +137,8 @@ const termLines = computed(() => {
     else if (st.message) lines.push({ t: 'dim', s: `· ${st.message}` })
   }
   if (r.errorMessage) lines.push({ t: 'err', s: `✕ ${r.errorMessage}` })
-  if (r.status === 'SUCCESS') lines.push({ t: 'dim', s: `· ${store.targetById[r.targetId]?.remoteDir || ''} 已指向新版本` })
-  else if (!isDone.value) lines.push({ t: 'dim', s: '· 切换软链前不会影响线上目录' })
+  if (r.status === 'SUCCESS') lines.push({ t: 'dim', s: `· ${store.targetById[r.targetId]?.remoteDir || ''} 已更新为新版本` })
+  else if (!isDone.value) lines.push({ t: 'dim', s: '· 解压覆盖线上目录期间请勿中断' })
   return lines
 })
 

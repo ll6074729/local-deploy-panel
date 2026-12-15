@@ -114,10 +114,10 @@ pub fn clear_all_data(state: State<'_, AppState>) -> Result<(), String> {
     };
     for id in server_ids { let _ = security::delete_credential(&id); }
 
-    // 2. 数据库内容
+    // 2. 数据库内容（含子项目表，否则清完仍残留子项目与目标关联）
     {
         let db = state.db.lock().map_err(|e| e.to_string())?;
-        for table in ["deploy_run", "release", "target", "project", "server", "setting"] {
+        for table in ["deploy_run", "release", "target", "sub_project", "project", "server", "setting"] {
             db.execute(&format!("DELETE FROM {table}"), []).map_err(|e| e.to_string())?;
         }
         let _ = db.execute("VACUUM", []);
@@ -125,9 +125,37 @@ pub fn clear_all_data(state: State<'_, AppState>) -> Result<(), String> {
 
     // 3. 版本库 / 日志 / 缓存文件（保留目录本身）
     for dir in [state.releases_dir(), state.logs_dir(), state.caches_dir()] {
-        if let Ok(rd) = std::fs::read_dir(&dir) {
-            for e in rd.flatten() { let _ = std::fs::remove_dir_all(e.path()); }
-        }
+        clear_dir_contents(&dir);
     }
     Ok(())
+}
+
+/// 清空目录内容但保留目录本身。日志是文件、版本库是子目录，
+/// 统一按类型删除（`remove_dir_all` 对文件会报 NotADirectory，导致日志残留）。
+fn clear_dir_contents(dir: &std::path::Path) {
+    let Ok(rd) = std::fs::read_dir(dir) else { return };
+    for e in rd.flatten() {
+        let path = e.path();
+        let _ = if path.is_dir() { std::fs::remove_dir_all(&path) } else { std::fs::remove_file(&path) };
+    }
+}
+
+/// 平台信息：界面上的系统 / 架构 / 数据目录全部来自这里，不再写死 macOS 路径。
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlatformInfo {
+    /// std 常量：macos / windows / linux
+    os: String,
+    /// 架构：aarch64 / x86_64 ...
+    arch: String,
+    app_dir: String,
+}
+
+#[tauri::command]
+pub fn get_platform_info(state: State<'_, AppState>) -> Result<PlatformInfo, String> {
+    Ok(PlatformInfo {
+        os: std::env::consts::OS.to_string(),
+        arch: std::env::consts::ARCH.to_string(),
+        app_dir: state.app_dir.to_string_lossy().to_string(),
+    })
 }

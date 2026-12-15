@@ -63,6 +63,7 @@ export const api = {
   getSettings: () => call<Settings>('get_settings'),
   saveSettings: (settings: Settings) => call<Settings>('save_settings', { settings }),
   getDiagnostics: () => call<string>('get_diagnostics'),
+  getPlatformInfo: () => call<{ os: string; arch: string; appDir: string }>('get_platform_info'),
   getDataInfo: () => call<{ appDir: string; dbBytes: number; releasesBytes: number; logsBytes: number; cachesBytes: number }>('get_data_info'),
   clearAllData: () => call<void>('clear_all_data'),
   checkUpdate: () => call<{ currentVersion: string; latestVersion?: string; hasUpdate: boolean; releaseUrl: string; notes?: string; publishedAt?: string; assetUrl?: string; assetName?: string }>('check_update'),
@@ -96,9 +97,9 @@ const mockSubs: any[] = [
   { id: 'sp3', projectId: 'p1', path: 'apps/api', name: 'api', stackType: 'node', buildConfig: { configured: true, runInstall: true, installCmd: 'pnpm install --frozen-lockfile', buildCmd: 'pnpm --filter api build', artifactPath: 'apps/api/dist', packageManager: 'pnpm' }, createdAt: MOCK_NOW - 86400000 * 29 },
 ]
 const mockTargets: any[] = [
-  { id: 't1', projectId: 'p1', serverId: 's1', name: 'shop-web / 生产', remoteDir: '/www/shop', deployMode: 'versioned', envTag: 'prod', postCommands: [], subProjectId: 'sp1', currentReleaseId: 'r1', lastDeployAt: MOCK_NOW - 3600000, createdAt: MOCK_NOW - 86400000 * 29 },
-  { id: 't2', projectId: 'p1', serverId: 's2', name: 'shop-web / 测试', remoteDir: '/www/shop-test', deployMode: 'versioned', envTag: 'test', postCommands: [], subProjectId: 'sp1', lastDeployAt: MOCK_NOW - 86400000, createdAt: MOCK_NOW - 86400000 * 29 },
-  { id: 't3', projectId: 'p2', serverId: 's1', name: 'order-api / 生产', remoteDir: '/www/order-api', deployMode: 'versioned', envTag: 'prod', postCommands: [], subProjectId: null, currentReleaseId: 'r5', createdAt: MOCK_NOW - 86400000 * 20 },
+  { id: 't1', projectId: 'p1', serverId: 's1', name: 'shop-web / 生产', remoteDir: '/www/shop', deployMode: 'overwrite', envTag: 'prod', postCommands: [], subProjectId: 'sp1', currentReleaseId: 'r1', lastDeployAt: MOCK_NOW - 3600000, createdAt: MOCK_NOW - 86400000 * 29 },
+  { id: 't2', projectId: 'p1', serverId: 's2', name: 'shop-web / 测试', remoteDir: '/www/shop-test', deployMode: 'overwrite', envTag: 'test', postCommands: [], subProjectId: 'sp1', lastDeployAt: MOCK_NOW - 86400000, createdAt: MOCK_NOW - 86400000 * 29 },
+  { id: 't3', projectId: 'p2', serverId: 's1', name: 'order-api / 生产', remoteDir: '/www/order-api', deployMode: 'overwrite', envTag: 'prod', postCommands: [], subProjectId: null, currentReleaseId: 'r5', createdAt: MOCK_NOW - 86400000 * 20 },
   { id: 't4', projectId: 'p3', serverId: 's2', name: 'admin / 预览', remoteDir: '/www/admin-preview', deployMode: 'overwrite', envTag: 'preview', postCommands: [], subProjectId: null, createdAt: MOCK_NOW - 86400000 * 10 },
 ]
 const mockReleases: any[] = [
@@ -197,6 +198,7 @@ function mock(cmd: string, args?: any): any {
   }
   if (cmd === 'preview_commands') return ['pnpm install --frozen-lockfile', 'pnpm --filter shop-web build', 'tar -czf app.tar.gz apps/shop-web/dist', 'scp app.tar.gz deploy@203.0.113.10:/www/shop', 'ssh deploy@203.0.113.10 "pm2 restart shop"']
   if (cmd === 'get_settings') return { keepReleases: 3, logKeepDays: 30, diskThresholdGb: 20, releaseDir: '/Users/demo/Library/Application Support/Local Deploy Panel/releases', autoCleanup: true }
+  if (cmd === 'get_platform_info') return { os: 'macos', arch: 'aarch64', appDir: '/Users/demo/Library/Application Support/Local Deploy Panel' }
   if (cmd === 'get_diagnostics') return 'LDP dev mock\nmacOS 14.5 · Apple Silicon\nnode v22.0.0 · pnpm 9.0.0'
   if (cmd === 'get_data_info') return { appDir: '/Users/demo/Library/Application Support/Local Deploy Panel', dbBytes: 184320, releasesBytes: 16777216, logsBytes: 942080, cachesBytes: 245760 }
   if (cmd === 'check_update') return { currentVersion: '0.1.3', latestVersion: '0.1.3', hasUpdate: false, releaseUrl: 'https://github.com/ll6074729/local-deploy-panel/releases' }

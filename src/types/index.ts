@@ -106,6 +106,15 @@ export interface Settings {
   releaseDir: string; autoCleanup: boolean;
 }
 
+/** 后端返回的真实平台信息（界面不再写死 macOS / Apple Silicon） */
+export interface PlatformInfo {
+  /** std::env::consts::OS：macos / windows / linux */
+  os: string;
+  /** std::env::consts::ARCH：aarch64 / x86_64 ... */
+  arch: string;
+  appDir: string;
+}
+
 export interface LdpEvent {
   ts: number; type: 'step'|'log'|'progress'|'result'|'error';
   runId: string; step?: StepKey; status?: StepStatus | RunStatus;

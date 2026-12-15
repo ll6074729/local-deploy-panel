@@ -459,7 +459,7 @@ function openTarget(t?: Target) {
     backupLocation: t.backupLocation ?? '',
   } : {
     projectId: id.value, serverId: store.servers[0]?.id || '', name: '', remoteDir: '',
-    deployMode: 'versioned', envTag: 'test', postCommands: [],
+    deployMode: 'overwrite', envTag: 'test', postCommands: [],
     buildConfig: { installMode: 'inherit', installCmd: '', buildCmd: '', artifactPath: '' },
     backupLocation: '', subProjectId: hasSubs.value ? selectedSubId.value : null,
   }
@@ -742,7 +742,7 @@ async function deleteThisProject() {
                   <span class="env-tag">{{ envLabel(t.envTag) }}</span>
                   <span class="target-state" :class="`target-state--${targetState(t).cls}`">{{ targetState(t).label }}</span>
                 </div>
-                <div class="target-meta">{{ serverName(t.serverId) }} · <span class="mono">{{ t.remoteDir }}</span> · {{ t.deployMode==='versioned'?'版本目录':'覆盖模式' }} · 第 {{ targetDeployCount(t) }} 次部署</div>
+                <div class="target-meta">{{ serverName(t.serverId) }} · <span class="mono">{{ t.remoteDir }}</span> · 就地覆盖 · 第 {{ targetDeployCount(t) }} 次部署</div>
               </div>
               <div class="target-cmd mono">{{ targetCmd(t) }}</div>
               <div class="target-acts">
@@ -791,7 +791,7 @@ async function deleteThisProject() {
               <button class="btn btn--outline btn--sm" @click="browseRoot">浏览…</button>
             </div>
           </label>
-          <div class="rail-note">版本备份在 Application Support/ldp/artifacts/项目ID 下，删项目不会删版本。</div>
+          <div class="rail-note">版本包保存在 <span class="mono">{{ store.platform?.appDir || '本机数据目录' }}/releases</span> 下；删除项目会把这些本地版本包一并删除。</div>
         </section>
 
         <section class="rail-card">
@@ -802,13 +802,13 @@ async function deleteThisProject() {
         </section>
 
         <div class="info-box info-box--accent">
-          <div class="info-box__k mono">版本目录模式</div>
-          <div class="info-box__d"><span class="mono">{{ targetsInView[0]?.remoteDir || '/www/shop' }}</span> 是指向 releases/版本号的软链，部署只新建目录再切链，回滚也只切链。</div>
+          <div class="info-box__k mono">部署方式</div>
+          <div class="info-box__d">产物直接解压到 <span class="mono">{{ targetsInView[0]?.remoteDir || '/www/shop' }}</span>（就地覆盖）；每次成功的产物同时存入本地版本库，回滚时重新上传该版本包，不重新构建。</div>
         </div>
 
         <div class="info-box info-box--danger">
           <div class="info-box__k mono">DANGER <span>/ 危险操作</span></div>
-          <div class="info-box__d">删除项目只移除配置和 {{ targets.length }} 个目标，本地版本库与远端目录都保留。</div>
+          <div class="info-box__d">删除项目会移除配置、{{ targets.length }} 个目标及其本地版本包与运行日志；远端目录不受影响。</div>
         </div>
       </aside>
     </div>

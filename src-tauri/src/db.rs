@@ -40,7 +40,8 @@ pub fn init_db(conn: &Connection) -> Result<()> {
           server_id TEXT NOT NULL,
           name TEXT NOT NULL,
           remote_dir TEXT NOT NULL,
-          deploy_mode TEXT NOT NULL DEFAULT 'versioned',
+          -- deploy_mode 为历史字段：当前部署链路统一「就地覆盖」，不再读取该值
+          deploy_mode TEXT NOT NULL DEFAULT 'overwrite',
           env_tag TEXT NOT NULL DEFAULT 'test',
           post_commands TEXT NOT NULL DEFAULT '[]',
           build_config TEXT NOT NULL DEFAULT '{}',

@@ -8,6 +8,11 @@ const router = useRouter()
 function onClick(runId?: string) {
   if (runId) router.push(`/runs/${runId}`)
 }
+
+/** 与 stores/toast.ts 的 TTL 保持一致，用于关闭按钮的提示文案 */
+function ttlHint(kind: string) {
+  return kind === 'error' ? '10 秒后自动消失' : kind === 'info' ? '4 秒后自动消失' : '6 秒后自动消失'
+}
 </script>
 
 <template>
@@ -28,7 +33,7 @@ function onClick(runId?: string) {
             <div v-if="t.detail" class="toast__detail">{{ t.detail }}</div>
           </div>
           <button v-if="t.runId" class="toast__act" @click.stop="onClick(t.runId)">查看</button>
-          <button class="toast__close" :title="`关闭（${t.kind === 'error' ? 10 : 5} 秒后自动消失）`" @click.stop="store.dismiss(t.id)">✕</button>
+          <button class="toast__close" :title="`关闭（${ttlHint(t.kind)}）`" @click.stop="store.dismiss(t.id)">✕</button>
         </div>
       </TransitionGroup>
     </div>
@@ -38,8 +43,10 @@ function onClick(runId?: string) {
 <style scoped>
 .toast-host {
   position: fixed;
+  /* 靠左下角：右下角是抽屉/弹层的「保存 / 确认」按钮区，toast 会挡住操作 */
   bottom: 22px;
-  right: 22px;
+  left: 22px;
+  right: auto;
   z-index: 2000;
   display: flex;
   flex-direction: column;

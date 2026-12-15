@@ -56,12 +56,6 @@ function pickEnv(e: string) {
   envCustom.value = false
   t.envTag = e
 }
-const isVersioned = computed(() => tgt.value?.deployMode !== 'overwrite')
-function toggleVersioned() {
-  const t = tgt.value
-  if (!t) return
-  t.deployMode = t.deployMode === 'overwrite' ? 'versioned' : 'overwrite'
-}
 
 function addPostCmd() {
   const t = tgt.value
@@ -77,13 +71,7 @@ function removePostCmd(i: number) {
 }
 
 const inheritLabel = computed(() => props.inherited.backupLocation === 'remote' ? '线上目标目录' : '本地版本库')
-const actualPath = computed(() => {
-  const t = tgt.value
-  if (!t) return ''
-  const dir = (t.remoteDir || '').replace(/\/$/, '')
-  if (t.deployMode === 'overwrite') return dir
-  return `${dir}/releases/<时间戳>`
-})
+const actualPath = computed(() => (tgt.value?.remoteDir || '').replace(/\/$/, ''))
 </script>
 
 <template>
@@ -127,11 +115,8 @@ const actualPath = computed(() => {
       </div>
 
       <div class="field">
-        <div class="row--between">
-          <span class="label">版本目录模式</span>
-          <button type="button" class="switch" :class="{ 'is-on': isVersioned }" @click="toggleVersioned"><span></span></button>
-        </div>
-        <span class="hint">每次部署新建 releases/时间戳 目录，软链切换；关闭则直接覆盖远端目录。</span>
+        <span class="label">部署方式</span>
+        <span class="hint">就地覆盖：产物直接解压到远端目录本身；每次成功的产物仍会存入本地版本库，回滚时重新上传该版本包。</span>
       </div>
 
       <div class="field"><span class="label">构建命令</span>
@@ -191,9 +176,9 @@ const actualPath = computed(() => {
       <Alert v-if="tgt.envTag==='prod'"><AlertDescription>生产目标部署前会要求二次确认，并显示目标、目录和将执行的构建配置与后置命令。</AlertDescription></Alert>
 
       <div class="actual">
-        <div class="actual__head"><span class="actual__k">实际路径</span><span class="actual__v mono">{{ isVersioned ? '<版本号>' : '当前时间戳' }}</span></div>
+        <div class="actual__head"><span class="actual__k">实际落点</span><span class="actual__v mono">就地覆盖</span></div>
         <div class="actual__path mono">{{ actualPath }}</div>
-        <div class="actual__desc">开启版本目录后，产物落在上面目录，<span class="mono">{{ tgt.remoteDir }}</span> 是指向最新版本的软链。</div>
+        <div class="actual__desc">产物解压到这个目录本身，同名文件被覆盖；历史版本在本地版本库里，回滚时重新上传。</div>
       </div>
     </template>
   </DrawerSheet>
@@ -212,10 +197,6 @@ const actualPath = computed(() => {
 .seg { display:flex; gap:0; padding:3px; background:var(--bg-inset); border:1px solid var(--border-default); border-radius:var(--r-sm); }
 .seg__btn { flex:1; height:26px; border:0; background:transparent; border-radius:4px; font-family:inherit; font-size:var(--t-xs); color:var(--text-tertiary); cursor:pointer; }
 .seg__btn.is-on { background:var(--bg-surface); color:var(--text-primary); font-weight:600; box-shadow:0 1px 2px rgba(15,23,42,.08); }
-.switch { width:34px; height:19px; border-radius:999px; border:1px solid var(--border-strong); background:var(--bg-inset); padding:0; cursor:pointer; position:relative; transition:background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease); flex:none; }
-.switch span { position:absolute; top:2px; left:2px; width:13px; height:13px; border-radius:50%; background:var(--text-tertiary); transition:transform var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease); }
-.switch.is-on { background:var(--accent); border-color:var(--accent); }
-.switch.is-on span { transform:translateX(15px); background:#fff; }
 .inherit-wrap { position:relative; }
 .inherit-wrap :deep(input) { padding-right:76px; }
 .inherit-tag { position:absolute; right:8px; top:50%; transform:translateY(-50%); font-family:var(--font-mono); font-size:9px; color:var(--text-tertiary); background:var(--bg-inset); border:1px solid var(--border-subtle); border-radius:3px; padding:1px 5px; pointer-events:none; }

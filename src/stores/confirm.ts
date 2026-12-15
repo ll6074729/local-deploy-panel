@@ -10,6 +10,10 @@ export interface ConfirmOptions {
   cancelText?: string
   /** 双重确认：第二道固定文案「再次确认 / 此操作不可恢复」 */
   doubleConfirm?: boolean
+  /** 双重确认第二道的自定义正文（默认「真的要删除该项吗？此操作不可恢复。」） */
+  doubleConfirmMessage?: string
+  /** 双重确认第二道的确认按钮文案（默认「确认删除」） */
+  doubleConfirmText?: string
   /** doubleConfirm 第二道的标题主体（如「子项目」「目标」） */
   subject?: string
 }
@@ -30,9 +34,10 @@ export const useConfirmStore = defineStore('confirm', () => {
     const subject = o.subject || '该项'
     return show({
       title: '再次确认',
-      message: `真的要删除该${subject}吗？此操作不可恢复。`,
+      // 有自定义文案时直接用，避免出现「真的要删除该数据清除吗」这类病句
+      message: o.doubleConfirmMessage || `真的要删除${subject}吗？此操作不可恢复。`,
       danger: true,
-      confirmText: '确认删除',
+      confirmText: o.doubleConfirmText || '确认删除',
     })
   }
 

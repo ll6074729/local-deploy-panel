@@ -34,7 +34,7 @@ function phaseStatus(phase: 'prep'|'transfer'|'online') {
 const phases = computed(() => ([
   { id:'prep' as const, idx:'01', name:'构建', desc: run.value?.type==='rollback' ? '直接取本地版本包，不重新构建' : '本地构建并打包', st: phaseStatus('prep') },
   { id:'transfer' as const, idx:'02', name:'传输', desc:'备份线上，上传新文件', st: phaseStatus('transfer') },
-  { id:'online' as const, idx:'03', name:'切换', desc:'切换软链并重启服务', st: phaseStatus('online') },
+  { id:'online' as const, idx:'03', name:'切换', desc:'解压覆盖线上目录并重启服务', st: phaseStatus('online') },
 ]))
 
 const project = computed(() => run.value ? store.projectById[run.value.projectId] : null)
@@ -55,7 +55,7 @@ function phaseElapsed(phase: 'prep'|'transfer'|'online') {
   return ms ? fmtMs(ms) : ''
 }
 function phasePct(st: string) { return st === 'success' ? 100 : st === 'running' ? 62 : st === 'failed' ? 100 : 0 }
-function phaseCmd(id: 'prep'|'transfer'|'online') { return id === 'prep' ? buildCmd.value : id === 'transfer' ? 'rsync 产物到远端' : '切换软链' }
+function phaseCmd(id: 'prep'|'transfer'|'online') { return id === 'prep' ? buildCmd.value : id === 'transfer' ? 'scp 产物到远端' : '解压覆盖远端目录' }
 function phaseFoot(phase: 'prep'|'transfer'|'online', st: string) {
   if (phase === 'prep') {
     const t = phaseElapsed('prep')
@@ -67,7 +67,7 @@ function phaseFoot(phase: 'prep'|'transfer'|'online', st: string) {
   }
   if (st === 'pending') return '等待传输完成'
   if (st === 'success') return `已切到 ${release.value?.version || '新版本'} · ${phaseElapsed('online') || ''}`.trim().replace(/ ·$/, '')
-  return phaseElapsed('online') || '切换软链'
+  return phaseElapsed('online') || '解压覆盖远端目录'
 }
 const nowText = computed(() => {
   const r = run.value
@@ -235,7 +235,7 @@ watch(runId, async () => { logs.value = []; await load(); await preloadLogs() })
     <footer class="run__foot">
       <span class="mono">{{ target?.remoteDir }}</span>
       <span class="foot-sep">·</span>
-      <span>{{ target?.deployMode==='versioned'?'版本目录模式':'覆盖模式' }}</span>
+      <span>就地覆盖</span>
       <span class="foot-sep">·</span>
       <span>自动保留最近 {{ store.settings.keepReleases }} 个版本</span>
       <span class="grow"></span>

@@ -581,7 +581,11 @@ fn infer_commands(stack: &str, pm: &str, files: &[String], pkg: Option<&Value>, 
 pub fn preview_commands(p: &Project, sub: Option<&SubProject>, t: Option<&Target>) -> Vec<String> {
     let eff = effective_build(p, sub, t);
     let mut cmds = vec![];
-    let dir = &p.root_path;
+    // 与部署链路一致：有子项目时工作目录是「项目根 + 子项目路径」，产物按同一目录解析
+    let dir = match sub {
+        Some(s) if !s.path.trim().trim_matches('/').is_empty() => format!("{}/{}", p.root_path.trim_end_matches('/'), s.path.trim().trim_matches('/')),
+        _ => p.root_path.clone(),
+    };
     cmds.push(format!("# 工作目录: {dir}"));
     if let Some(s) = sub {
         cmds.push(format!("# 子项目: {} ({} → {})", s.name, s.stack_type, s.path));
@@ -601,7 +605,8 @@ pub fn preview_commands(p: &Project, sub: Option<&SubProject>, t: Option<&Target
     } else {
         cmds.push(eff.build_cmd.clone());
     }
-    let artifact = if eff.artifact_path.is_empty() { "(未配置)" } else { &eff.artifact_path };
+    let rel = eff.artifact_path.trim().trim_matches('/');
+    let artifact = if rel.is_empty() || rel == "." { dir.clone() } else { format!("{}/{}", dir.trim_end_matches('/'), rel.trim_start_matches("./")) };
     cmds.push(format!("# 校验产物路径: {artifact}"));
     cmds.push(format!("# 打包: tar -czf <release>.tar.gz -C {artifact} ."));
     cmds

@@ -124,13 +124,13 @@ async function test(s: Server) {
                 <button class="btn btn--ghost btn--sm row-del" @click="remove(s)">删除</button>
               </div>
             </div>
-            <button class="srv-add" @click="open()">+ 添加一台服务器，或从 ~/.ssh/config 导入</button>
+            <button class="srv-add" @click="open()">+ 添加一台服务器</button>
           </div>
 
           <div class="note-card">
             <div class="note-card__row">
               <span class="mono note-card__k">凭据</span>
-              <span>私钥与密码只写入 macOS 钥匙串，数据库里仅保存引用。</span>
+              <span>私钥与密码只写入系统钥匙串，数据库里仅保存引用。</span>
             </div>
             <div class="note-card__row">
               <span class="mono note-card__k">引用</span>
@@ -141,8 +141,8 @@ async function test(s: Server) {
           <div class="ref-card">
             <div class="ref-card__main">
               <div class="rail-label">REFERENCE <em>/ 这些都走系统 ssh，配置照常有效</em></div>
-              <p class="ref-card__p">LDP 不自己实现 SSH，直接调用系统 ssh / rsync。所以 ~/.ssh/config 里的 Host 别名、跳板机、ProxyCommand 都能用。</p>
-              <p class="ref-card__p faint">前提：本机能免密登录，且 rsync 版本 ≥ 3.1</p>
+              <p class="ref-card__p">LDP 不自己实现 SSH，直接调用系统 ssh / scp。所以 ~/.ssh/config 里的 Host 别名、跳板机、ProxyCommand 都能用。</p>
+              <p class="ref-card__p faint">前提：本机能用系统 ssh / scp 连上该主机</p>
             </div>
             <pre class="ref-code mono">Host {{ hostSlug(selected) }}
   HostName {{ selected?.host || '203.0.113.10' }}

@@ -187,7 +187,7 @@ pub fn test_connection(server: &Server) -> TestResult {
             let out = String::from_utf8_lossy(&o.stdout).to_string();
             let err = String::from_utf8_lossy(&o.stderr).to_string();
             if o.status.success() && out.contains("__LDP_OK__") {
-                TestResult { ok: true, message: "连接成功".into(), fingerprint: extract_fingerprint(&err) }
+                TestResult { ok: true, message: "连接成功".into(), fingerprint: successful_fingerprint(server, &err) }
             } else {
                 TestResult { ok: false, message: format!("连接失败: {}", friendly_error(&err)), fingerprint: extract_fingerprint(&err) }
             }
@@ -196,8 +196,46 @@ pub fn test_connection(server: &Server) -> TestResult {
     }
 }
 
+/// 连接成功时拿指纹：`accept-new` 首次连接不会往 stderr 打印指纹，
+/// 所以失败于 stderr 时改为从 known_hosts 读回真实指纹。
+fn successful_fingerprint(server: &Server, stderr: &str) -> Option<String> {
+    extract_fingerprint(stderr).or_else(|| fingerprint_from_known_hosts(&server.host, server.port))
+}
+
 fn extract_fingerprint(s: &str) -> Option<String> {
     s.lines().find(|l| l.contains("SHA256:")).map(|l| l.trim().to_string())
+}
+
+/// known_hosts 里的查询键：非 22 端口用 `[host]:port` 形式。
+fn known_hosts_target(host: &str, port: i64) -> String {
+    if port == 22 { host.to_string() } else { format!("[{host}]:{port}") }
+}
+
+/// 从 `ssh-keygen -l -F <host>` 的输出里取出 `SHA256:` 指纹。
+fn fingerprint_from_keygen_output(out: &str) -> Option<String> {
+    for line in out.lines() {
+        if let Some(tok) = line.split_whitespace().find(|t| t.starts_with("SHA256:")) {
+            return Some(tok.to_string());
+        }
+    }
+    None
+}
+
+/// 读取本机 known_hosts 中该主机的真实指纹（首次连接 accept-new 写入后即可取到）。
+fn fingerprint_from_known_hosts(host: &str, port: i64) -> Option<String> {
+    let known_hosts = dirs::home_dir()?.join(".ssh").join("known_hosts");
+    if !known_hosts.exists() { return None; }
+    let out = std::process::Command::new("ssh-keygen")
+        .arg("-l")
+        .arg("-F")
+        .arg(known_hosts_target(host, port))
+        .arg("-f")
+        .arg(&known_hosts)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .ok()?;
+    if !out.status.success() { return None; }
+    fingerprint_from_keygen_output(&String::from_utf8_lossy(&out.stdout))
 }
 
 async fn ssh_run(server: &Server, remote_cmd: &str) -> Result<(bool, String)> {
@@ -274,16 +312,16 @@ pub async fn download_artifact(ctx: &Ctx, remote_path: &str, file_name: &str) ->
 }
 
 /// 直接把产物解压到目标目录本身；线上备份模式保留版本包文件，否则删除。
-/// 同时清理旧版本曾经生成的 releases/current/.ldp_* 结构。
+/// 只清理本工具自己用过的临时目录，不动用户目录里任何业务子目录（如 releases/）。
 pub async fn switch_remote(ctx: &Ctx, remote_archive: &str, _version: &str, keep_archive: bool) -> Result<()> {
     let dir = &ctx.target.remote_dir;
     let rm_archive: String = if keep_archive { String::new() } else { format!("rm -f '{remote_archive}'; ") };
     let cmd = format!(
-        "set -e; tar -xzf '{remote_archive}' -C '{dir}'; {rm_archive}rm -rf '{dir}/releases' '{dir}/current' '{dir}/.ldp_tmp' '{dir}/.ldp_backup'; echo __OK__"
+        "set -e; tar -xzf '{remote_archive}' -C '{dir}'; {rm_archive}rm -rf '{dir}/.ldp_tmp' '{dir}/.ldp_backup'; echo __OK__"
     );
     let (ok, out) = ssh_run(&ctx.server, &cmd).await?;
     if !ok || !out.contains("__OK__") { return Err(anyhow!("LDP-0404: 切换失败: {out}")); }
-    emit(ctx, LdpEvent { event_type:"log".into(), level: Some("info".into()), log: Some(format!("已解压部署到 {dir}")), ..Default::default() });
+    emit(ctx, LdpEvent { event_type:"log".into(), level: Some("info".into()), log: Some(format!("已解压覆盖到 {dir}")), ..Default::default() });
     Ok(())
 }
 
@@ -338,5 +376,20 @@ mod tests {
     fn expand_home() {
         let home = dirs::home_dir().unwrap().to_string_lossy().to_string();
         assert!(expand_path("~/.ssh/id_ed25519").starts_with(&home));
+    }
+
+    #[test]
+    fn known_hosts_lookup_key() {
+        assert_eq!(known_hosts_target("10.0.0.8", 22), "10.0.0.8");
+        assert_eq!(known_hosts_target("example.com", 2222), "[example.com]:2222");
+    }
+
+    #[test]
+    fn fingerprint_parsed_from_keygen_output() {
+        // ssh-keygen -l -F 的真实输出形状：位长 指纹 主机 (类型)
+        let out = "# Host 10.0.0.8 found: line 3\n\
+                   10.0.0.8 ED25519 SHA256:AAAABBBBCCCC1111DDDD2222\n";
+        assert_eq!(fingerprint_from_keygen_output(out).as_deref(), Some("SHA256:AAAABBBBCCCC1111DDDD2222"));
+        assert_eq!(fingerprint_from_keygen_output(""), None);
     }
 }
