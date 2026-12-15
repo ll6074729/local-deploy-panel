@@ -19,6 +19,11 @@ pub async fn start_deploy(app: AppHandle, state: State<'_, AppState>, project_id
 }
 
 #[tauri::command]
+pub fn check_build_commands(state: State<'_, AppState>, project_id: String, target_ids: Vec<String>) -> Result<Vec<deploy::BuildWarning>, String> {
+    deploy::check_target_build_cmds(state.inner(), &project_id, &target_ids).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 pub async fn run_shared_install(state: State<'_, AppState>, project_id: String) -> Result<String, String> {
     deploy::run_install_once(state.inner(), &project_id).await.map_err(|e| e.to_string())
 }

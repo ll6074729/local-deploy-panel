@@ -117,11 +117,17 @@ async function runBulkDeploy(ids: string[], opts: { sharedInstall?: boolean } = 
     .map(t => `${store.projectById[t.projectId]?.name || ''} / ${t.name}`)
   const installCmd = (store.projectById[bulkProjectId.value]?.buildConfig?.installCmd || '').trim()
   const shared = !!opts.sharedInstall && !!installCmd && ids.length > 1 && !!bulkProjectId.value
+  let warns: string[] = []
+  try {
+    const ws = await api.checkBuildCommands(bulkProjectId.value, ids)
+    warns = ws.map(w => `· ${w.targetName}：${w.message}`)
+  } catch { warns = [] }
   let msg = `将依次发起 ${ids.length} 个部署任务（并行执行、各自弹结果提示）。`
   if (installCmd) msg += shared
     ? `\n\n安装：仓库共享安装一次（${installCmd}），各目标只构建。`
     : '\n\n安装：每个目标各自执行安装（可在目标里单独跳过）。'
   if (prodNames.length) msg += `\n\n其中【生产环境】：${prodNames.join('、')}，请确认。`
+  if (warns.length) msg += `\n\n⚠ 构建命令预检：\n${warns.join('\n')}`
   if (!await ask.ask({ title: '开始一键部署？', message: msg, danger: prodNames.length > 0, confirmText: '开始部署' })) return
   bulkBusy.value = true
   try {

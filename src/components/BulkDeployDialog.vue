@@ -75,7 +75,7 @@ function envLabel(tag?: string) { return envTagMeta(tag).label }
             <input type="radio" :checked="!sharedInstall" @change="sharedInstall = false" />
             <span>
               <b>每个目标各自安装</b>
-              <span class="hint">每个部署任务在项目根目录各执行一次安装，互不影响。</span>
+              <span class="hint">每个部署任务在各自的工作目录执行一次安装，互不影响。</span>
             </span>
           </label>
           <label class="opt" :class="{ 'is-on': sharedInstall }" @click="sharedInstall = true">

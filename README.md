@@ -5,7 +5,7 @@
 [![Stars](https://img.shields.io/github/stars/ll6074729/local-deploy-panel?style=flat-square)](https://github.com/ll6074729/local-deploy-panel)
 [![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Windows-lightgrey?style=flat-square)](https://github.com/ll6074729/local-deploy-panel)
 
-本地部署面板使用 Tauri 2 做桌面壳、Vue 3 + TypeScript 做界面，Rust 负责本地构建、打包、SSH 传输与版本管理。项目配置和部署记录保存在本机 SQLite，服务器凭据保存在系统钥匙串。除检查更新时请求 GitHub Releases API 外，项目路径、凭据和日志都不会上传。当前版本为 0.1.7。
+本地部署面板使用 Tauri 2 做桌面壳、Vue 3 + TypeScript 做界面，Rust 负责本地构建、打包、SSH 传输与版本管理。项目配置和部署记录保存在本机 SQLite，服务器凭据保存在系统钥匙串。除检查更新时请求 GitHub Releases API 外，项目路径、凭据和日志都不会上传。当前版本为 0.1.8。
 
 ## 界面预览
 

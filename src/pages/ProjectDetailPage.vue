@@ -266,16 +266,18 @@ async function runBulkDeploy(ids: string[], opts: { sharedInstall?: boolean } = 
     .map(t => t.name)
   const installCmd = (project.value.buildConfig.installCmd || '').trim()
   const shared = !!opts.sharedInstall && !!installCmd && ids.length > 1
-  let msg = `将依次发起 ${ids.length} 个部署任务（并行执行、各自弹结果提示）。`
-  if (installCmd) msg += shared
-    ? `\n\n安装：仓库共享安装一次（${installCmd}），各目标只构建。`
-    : '\n\n安装：每个目标各自执行安装（可在目标里单独跳过）。'
-  if (prodNames.length) msg += `\n\n其中【生产环境】：${prodNames.join('、')}，请确认。`
-  if (!await ask.ask({ title: '开始一键部署？', message: msg, danger: prodNames.length > 0, confirmText: '开始部署' })) return
   bulkBusy.value = true
   saveErr.value = ''
   try {
     await persistBeforeDeploy()
+    const warns = await buildWarnings(ids)
+    let msg = `将依次发起 ${ids.length} 个部署任务（并行执行、各自弹结果提示）。`
+    if (installCmd) msg += shared
+      ? `\n\n安装：仓库共享安装一次（${installCmd}），各目标只构建。`
+      : '\n\n安装：每个目标各自执行安装（可在目标里单独跳过）。'
+    if (prodNames.length) msg += `\n\n其中【生产环境】：${prodNames.join('、')}，请确认。`
+    if (warns.length) msg += `\n\n⚠ 构建命令预检：\n${warns.join('\n')}`
+    if (!await ask.ask({ title: '开始一键部署？', message: msg, danger: prodNames.length > 0, confirmText: '开始部署' })) return
     if (shared) {
       toast.push('info', '正在共享安装', `${installCmd} · 执行期间请勿关闭窗口`)
       try { await api.runSharedInstall(project.value.id) }
@@ -503,6 +505,15 @@ async function persistBeforeDeploy(subId?: string | null) {
   await store.refreshProjects()
 }
 
+/** 构建命令预检：只返回“当前目录 package.json 里确实没有该脚本”的目标 */
+async function buildWarnings(ids: string[]): Promise<string[]> {
+  if (!project.value || !ids.length) return []
+  try {
+    const ws = await api.checkBuildCommands(project.value.id, ids)
+    return ws.map(w => `· ${w.targetName}：${w.message}`)
+  } catch { return [] }
+}
+
 async function deployTarget(tid: string) {
   if (!project.value) return
   saveErr.value = ''
@@ -513,13 +524,17 @@ async function deployTarget(tid: string) {
     saveErr.value = `保存配置失败：${String(e?.message || e)}`
     return
   }
+  const warns = await buildWarnings([tid])
+  const warnText = warns.length ? `\n\n⚠ 构建命令预检：\n${warns.join('\n')}` : ''
   if (t?.envTag === 'prod') {
     // 用三级合并后的真实配置做确认，避免“界面显示跳过、实际却安装”的不一致
     const sub = subProjects.value.find(s => s.id === t.subProjectId) || selectedSub.value
     const eff = mergeBuildConfig(project.value, sub, t)
     const installText = !eff.installCmd ? '无' : eff.runInstall ? eff.installCmd : `跳过（${eff.installCmd}）`
     const subLine = sub ? `子项目：${sub.name}\n` : ''
-    if (!await ask.ask({ title: '即将部署到【生产环境】', message: `项目：${project.value.name}\n${subLine}目标：${t.name}\n目录：${t.remoteDir}\n\n安装：${installText}\n构建：${eff.buildCmd || '未配置'}\n产物：${eff.artifactPath || '未配置'}`, danger: true, confirmText: '确认部署' })) return
+    if (!await ask.ask({ title: '即将部署到【生产环境】', message: `项目：${project.value.name}\n${subLine}目标：${t.name}\n目录：${t.remoteDir}\n\n安装：${installText}\n构建：${eff.buildCmd || '未配置'}\n产物：${eff.artifactPath || '未配置'}${warnText}`, danger: true, confirmText: '确认部署' })) return
+  } else if (warns.length) {
+    if (!await ask.ask({ title: '构建命令可能无法执行', message: `预检发现：\n\n${warns.join('\n')}\n\n仍然继续部署吗？`, confirmText: '仍然部署' })) return
   }
   try {
     const run = await api.startDeploy(project.value.id, tid)

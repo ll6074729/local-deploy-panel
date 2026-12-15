@@ -443,7 +443,7 @@ fn cleanup_old_releases(ctx: &Ctx) -> Result<()> {
 
 /// 构建/打包的基准目录：有子项目时是「项目根 + 子项目路径」，否则是项目根。
 /// 子项目的构建命令与产物路径都相对这个目录，和子项目自己识别出来的配置保持一致。
-fn build_base_dir(root: &str, sub: Option<&SubProject>) -> PathBuf {
+pub(crate) fn build_base_dir(root: &str, sub: Option<&SubProject>) -> PathBuf {
     let root_path = PathBuf::from(root);
     match sub {
         Some(s) if !s.path.trim().trim_matches('/').is_empty() => root_path.join(s.path.trim().trim_matches('/')),
@@ -455,6 +455,85 @@ fn build_base_dir(root: &str, sub: Option<&SubProject>) -> PathBuf {
 fn artifact_dir_in(base: &Path, artifact_rel: &str) -> PathBuf {
     let rel = artifact_rel.trim();
     if rel.is_empty() || rel == "." { base.to_path_buf() } else { base.join(rel) }
+}
+
+/// 包管理器自带的子命令，不是 package.json 里的脚本，校验时直接跳过。
+const PM_BUILTINS: &[&str] = &[
+    "install", "i", "ci", "add", "remove", "rm", "uninstall", "update", "up", "upgrade",
+    "import", "link", "unlink", "prune", "dedupe", "why", "list", "ls", "ll", "la", "outdated",
+    "audit", "publish", "pack", "init", "create", "exec", "dlx", "patch", "rebuild", "store",
+    "config", "bin", "root", "licenses", "doctor", "setup", "env", "server", "info", "view",
+    "search", "login", "logout", "whoami", "dist-tag", "owner", "access", "team", "org", "hook",
+    "cache", "workspace", "workspaces", "recursive", "test", "start", "stop", "restart", "deploy",
+];
+
+/// 部署前预检：`<pm> run <script>`（或 pnpm/yarn/bun 的简写）在当前工作目录的
+/// package.json 里是否有对应脚本。返回 None 表示无法判断或脚本存在。
+/// 只做“明显配错”的提示，不改变部署结果。
+pub(crate) fn check_build_script(cwd: &str, cmd: &str) -> Option<String> {
+    let tokens: Vec<&str> = cmd.split_whitespace().collect();
+    let pm = *tokens.first()?;
+    if !matches!(pm, "npm" | "pnpm" | "yarn" | "bun") {
+        return None;
+    }
+    let next = *tokens.get(1)?;
+    let script = match next {
+        "run" | "run-script" => *tokens.get(2)?,
+        t if pm != "npm" && !t.starts_with('-') && !PM_BUILTINS.contains(&t) => t,
+        _ => return None,
+    };
+    if script.starts_with('-') {
+        return None;
+    }
+    let text = fs::read_to_string(Path::new(cwd).join("package.json")).ok()?;
+    let pkg: Value = serde_json::from_str(&text).ok()?;
+    let has = pkg.get("scripts").and_then(|s| s.as_object()).map(|m| m.contains_key(script)).unwrap_or(false);
+    if has {
+        None
+    } else {
+        Some(format!("工作目录 {cwd} 的 package.json 没有 `{script}` 脚本，命令 `{cmd}` 会直接失败"))
+    }
+}
+
+/// 部署前对多个目标做构建命令预检；只返回能确定“脚本不存在”的目标。
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BuildWarning {
+    pub target_id: String,
+    pub target_name: String,
+    pub message: String,
+}
+
+fn load_sub_project(db: &rusqlite::Connection, id: &str) -> Option<SubProject> {
+    db.query_row("SELECT id,project_id,path,name,stack_type,build_config,infer_result,created_at FROM sub_project WHERE id=?1", params![id], |r| {
+        let bc: String = r.get(5)?;
+        let ir: Option<String> = r.get(6)?;
+        Ok(SubProject {
+            id: r.get(0)?, project_id: r.get(1)?, path: r.get(2)?, name: r.get(3)?, stack_type: r.get(4)?,
+            build_config: serde_json::from_str(&bc).unwrap_or(json!({})),
+            infer_result: ir.and_then(|s| serde_json::from_str(&s).ok()),
+            created_at: r.get(7)?, ignored: false,
+        })
+    }).ok()
+}
+
+pub fn check_target_build_cmds(state: &AppState, project_id: &str, target_ids: &[String]) -> Result<Vec<BuildWarning>> {
+    let db = state.db.lock().map_err(|e| anyhow!(e.to_string()))?;
+    let project = load_project(&db, project_id)?;
+    let mut out = Vec::new();
+    for tid in target_ids {
+        let Ok(target) = load_target(&db, tid) else { continue };
+        let sub = target.sub_project_id.as_deref().and_then(|sid| load_sub_project(&db, sid));
+        let eff = effective_build(&project, sub.as_ref(), Some(&target));
+        if eff.build_cmd.trim().is_empty() {
+            continue;
+        }
+        let cwd = build_base_dir(&project.root_path, sub.as_ref());
+        if let Some(message) = check_build_script(&cwd.to_string_lossy(), &eff.build_cmd) {
+            out.push(BuildWarning { target_id: target.id.clone(), target_name: target.name.clone(), message });
+        }
+    }
+    Ok(out)
 }
 
 async fn run_build(ctx: &Ctx) -> Result<()> {
@@ -476,6 +555,10 @@ async fn run_build(ctx: &Ctx) -> Result<()> {
 
     if eff.build_cmd.is_empty() {
         return Err(anyhow!("LDP-0203: 未配置构建命令，请在项目或目标中填写"));
+    }
+    // 命令明显配错时先给出提醒，日志里能看到原因（仍按用户配置执行）
+    if let Some(w) = check_build_script(&cwd, &eff.build_cmd) {
+        emit(ctx, LdpEvent { event_type:"log".into(), level: Some("warn".into()), log: Some(w), ..Default::default() });
     }
     run_step_cmd(ctx, &eff.build_cmd, &cwd, "构建").await?;
     Ok(())
@@ -697,6 +780,33 @@ mod tests {
         assert_eq!(error_code_of("ssh: connect to host failed"), None);
         // 位数不够不当作错误码
         assert_eq!(error_code_of("LDP-12: 无效"), None);
+    }
+
+    #[test]
+    fn build_script_check_flags_missing_script() {
+        let dir = std::env::temp_dir().join("ldp-test-build-script-check");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("package.json"), r#"{"scripts":{"build":"vite build","build:ele":"vite build --mode ele"}}"#).unwrap();
+        let root = dir.to_string_lossy().to_string();
+
+        // 脚本存在：不提示
+        assert!(check_build_script(&root, "pnpm run build").is_none());
+        assert!(check_build_script(&root, "npm run build:ele").is_none());
+        assert!(check_build_script(&root, "pnpm build:ele").is_none());
+        // 脚本不存在：明确提示
+        assert!(check_build_script(&root, "pnpm build:website").is_some());
+        assert!(check_build_script(&root, "npm run build:website").is_some());
+        // 安装/其他包管理器/复杂命令：无法判断，不提示
+        assert!(check_build_script(&root, "pnpm install").is_none());
+        assert!(check_build_script(&root, "npm ci").is_none());
+        assert!(check_build_script(&root, "pnpm --filter web build").is_none());
+        assert!(check_build_script(&root, "turbo run build").is_none());
+        assert!(check_build_script(&root, "cargo build").is_none());
+        // 目录里没有 package.json 时静默
+        assert!(check_build_script(&dir.join("no-such-dir").to_string_lossy(), "pnpm build").is_none());
+
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]

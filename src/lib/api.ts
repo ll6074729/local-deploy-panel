@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
-import type { Project, Server, Target, Release, DeployRun, Settings, LdpEvent, InferResult, BuildOption, SubProject } from '../types'
+import type { Project, Server, Target, Release, DeployRun, Settings, LdpEvent, InferResult, BuildOption, SubProject, BuildWarning } from '../types'
 
 const isTauri = () => typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
 
@@ -51,6 +51,7 @@ export const api = {
   deleteReleases: (ids: string[]) => call<void>('delete_releases', { ids }),
 
   startDeploy: (projectId: string, targetId: string, opts?: { skipBuild?: boolean; skipInstall?: boolean }) => call<DeployRun>('start_deploy', { projectId, targetId, opts: opts ?? {} }),
+  checkBuildCommands: (projectId: string, targetIds: string[]) => call<BuildWarning[]>('check_build_commands', { projectId, targetIds }),
   runSharedInstall: (projectId: string) => call<string>('run_shared_install', { projectId }),
   startRollback: (releaseId: string, targetId: string) => call<DeployRun>('start_rollback', { releaseId, targetId }),
   abortDeploy: (runId: string) => call<void>('abort_deploy', { runId }),
@@ -224,5 +225,6 @@ function mock(cmd: string, args?: any): any {
   }
   if (cmd === 'abort_deploy' || cmd === 'delete_run_log' || cmd === 'delete_releases' || cmd === 'delete_run') return undefined
   if (cmd === 'run_shared_install') return 'pnpm install --frozen-lockfile'
+  if (cmd === 'check_build_commands') return []
   return null
 }

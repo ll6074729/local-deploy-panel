@@ -115,6 +115,13 @@ export interface PlatformInfo {
   appDir: string;
 }
 
+/** 部署前构建命令预检结果（只包含“脚本明显不存在”的目标） */
+export interface BuildWarning {
+  targetId: string;
+  targetName: string;
+  message: string;
+}
+
 export interface LdpEvent {
   ts: number; type: 'step'|'log'|'progress'|'result'|'error';
   runId: string; step?: StepKey; status?: StepStatus | RunStatus;
